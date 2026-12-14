@@ -13,8 +13,21 @@
     }
 
     header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
       padding: clamp(16px, 3vw, 36px);
-      text-align: right;
+    }
+
+    header a {
+      color: #444;
+      font-size: 0.9375rem;
+      text-decoration: none;
+    }
+
+    header a:hover {
+      text-decoration: underline;
+      text-underline-offset: 0.3em;
     }
 
     h1 {
@@ -27,6 +40,7 @@
 </head>
 <body>
   <header>
+    <a href="./games/">游戏专区</a>
     <h1>猫死机</h1>
   </header>
 </body>

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="猫死机制作的独立游戏和试玩作品。">
+  <meta name="theme-color" content="#111410">
+  <title>游戏专区 · 猫死机</title>
+  <link rel="stylesheet" href="./games.css">
+  <script type="module" src="./games.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="../">
+        <span class="brand-icon" aria-hidden="true"></span>
+        <span>猫死机</span>
+      </a>
+      <nav aria-label="主导航">
+        <a href="../">首页</a>
+        <a href="./" aria-current="page">游戏专区</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div class="intro">
+      <div class="intro-copy">
+        <h1>游戏专区<span aria-hidden="true"></span></h1>
+        <p>我制作的独立游戏和试玩作品。</p>
+      </div>
+      <div class="console-art" aria-hidden="true">
+        <span class="console-shadow"></span>
+        <span class="console-unit">
+          <span class="console-pad"></span>
+          <span class="console-screen"></span>
+          <span class="console-buttons"></span>
+        </span>
+      </div>
+    </div>
+
+    <section aria-label="游戏目录">
+      <div class="toolbar">
+        <div class="filters" role="group" aria-label="按游戏类型筛选">
+          <button type="button" data-filter="all" aria-pressed="true">全部</button>
+          <button type="button" data-filter="web" aria-pressed="false">网页游戏</button>
+          <button type="button" data-filter="download" aria-pressed="false">下载安装</button>
+        </div>
+        <p class="game-count" role="status"></p>
+      </div>
+      <div id="game-list"></div>
+      <noscript>
+        <p class="empty">启用 JavaScript 后即可查看游戏和媒体。</p>
+      </noscript>
+    </section>
+  </main>
+
+  <template id="game-template">
+    <article class="game">
+      <div class="gallery" role="group" aria-roledescription="轮播">
+        <div class="slides" tabindex="0" aria-label="截图和视频，可用左右方向键切换"></div>
+        <div class="gallery-bar">
+          <div class="thumbnails" role="group" aria-label="选择截图或视频"></div>
+          <div class="gallery-nav">
+            <span class="media-position" role="status"></span>
+            <button class="arrow previous" type="button" aria-label="上一项"></button>
+            <button class="arrow next" type="button" aria-label="下一项"></button>
+          </div>
+        </div>
+      </div>
+      <div class="game-info">
+        <div class="game-labels"></div>
+        <h2></h2>
+        <p class="description"></p>
+        <div class="game-details">
+          <p class="release-date">
+            <span class="calendar-icon" aria-hidden="true"></span>
+            <span class="date-label">上传时间</span>
+            <time></time>
+          </p>
+          <div class="game-actions"></div>
+        </div>
+      </div>
+    </article>
+  </template>
+</body>
+</html>
