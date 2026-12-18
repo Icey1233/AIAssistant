@@ -14,6 +14,11 @@
   <script src="./details.js" defer></script>
   <script src="./contacts.js" defer></script>
   <script src="./todos.js" defer></script>
+  <link rel="stylesheet" href="./hub.css">
+  <script src="./work.js" defer></script>
+  <script src="./tools.js" defer></script>
+  <script src="./backup.js" defer></script>
+  <script src="./hub.js" defer></script>
 </head>
 <body>
   <header class="site">
@@ -24,6 +29,8 @@
         <a href="../games/">游戏专区</a>
         <a href="./" aria-current="page">项目管理</a>
       </nav>
+      <button id="find" title="全局搜索" aria-label="全局搜索"><i data-icon="search"></i><span>搜索工作区　⌘ K</span></button>
+      <button id="quick" class="primary" aria-label="快速创建"><i data-icon="plus"></i><span>快速创建</span></button>
       <button class="backup" id="backup" type="button" aria-label="数据备份" title="数据备份"><i data-icon="archive"></i>数据备份</button>
     </div>
   </header>
@@ -33,17 +40,8 @@
       <a href="./">进入我的项目 <i data-icon="right"></i></a>
     </aside>
     <p id="notice" role="alert" hidden></p>
-    <div class="modules" aria-label="项目工作区">
-      <a href="#overview">项目概览</a>
-      <a href="#todos">待办</a>
-      <a href="#logs">工作日志</a>
-      <a href="#feedback">反馈记录</a>
-      <a href="#archive">项目档案</a>
-      <a href="#performance">性能数据</a>
-      <a href="#reports">周报与月报</a>
-      <a href="#resources">常用资源</a>
-      <a href="#contacts">通讯录</a>
-    </div>
+    <div class="modules" aria-label="项目工作区"></div>
+    <aside id="backup-note" hidden></aside>
     <div id="overview">
     <div class="heading">
       <div>
@@ -62,6 +60,11 @@
       <button data-filter="soon"><i data-icon="clock"></i><span>7 天内到期</span><b></b></button>
       <button data-filter="late"><i data-icon="alert"></i><span>已逾期</span><b></b></button>
       <button data-filter="done"><i data-icon="check"></i><span>已完成</span><b></b></button>
+    </div>
+    <div class="row-tools">
+      <select id="project-mode" aria-label="显示项目"><option value="live">在用项目</option><option value="favorite">收藏项目</option><option value="archived">已归档</option><option value="all">含归档项目</option></select>
+      <select id="sort-projects" aria-label="项目排序"><option value="due">按截止日期</option><option value="recent">最近更新</option><option value="name">按名称</option></select>
+      <button id="from-template" class="link-button">使用项目模板</button>
     </div>
     <section class="workspace" aria-label="项目视图">
       <div class="tools">
@@ -145,6 +148,7 @@
               <button id="copy-report">复制正文</button>
               <button id="save-report" class="primary">保存报告</button>
             </div>
+            <div class="report-buttons"><button id="report-template">报告模板</button><button id="export-report">导出 Markdown</button><button id="trace">查看已存来源</button></div>
             <p id="draft-status" role="status"></p>
           </section>
         </div>
@@ -169,6 +173,7 @@
         </div>
         <label class="full">项目名称<input name="title" autofocus required maxlength="80" placeholder="例如：游戏首发版本"></label>
         <label class="full">项目描述（选填）<input name="description" maxlength="160" placeholder="用一句话介绍项目"></label>
+        <label class="full">标签<input name="tags" placeholder="多个标签用逗号分隔"></label>
         <label>归属<select name="group"><option value="company">公司</option><option value="personal">个人</option></select></label>
         <label>状态<select name="status"><option value="planned">未开始</option><option value="active">进行中</option><option value="paused">已暂停</option><option value="done">已完成</option></select></label>
         <label class="full">上级项目<select name="parentId"></select></label>
@@ -195,6 +200,7 @@
     <input type="file" accept=".json,application/json" id="file" hidden>
     <p role="alert" hidden></p>
     <div class="actions">
+      <button id="backup-settings">自动备份</button>
       <button id="import">导入备份</button>
       <button id="export" class="primary">导出备份</button>
     </div>
@@ -211,6 +217,7 @@
     <div class="dialog-heading"><h2>截图原图</h2><button data-close aria-label="关闭"><i data-icon="close"></i></button></div>
     <img alt="反馈截图">
   </dialog>
+  <dialog id="drawer"><div class="dialog-heading"><h2>快速预览</h2><button data-close aria-label="关闭"><i data-icon="close"></i></button></div><div class="drawer-body"></div></dialog>
   <dialog id="confirm" aria-labelledby="confirm-title">
     <form method="dialog">
       <h2 id="confirm-title"></h2>

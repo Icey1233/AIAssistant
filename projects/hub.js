@@ -1,0 +1,268 @@
+"use strict";
+
+const drawer = $("#drawer");
+const extraPages = {
+  today: { render: renderToday, add: quickCapture },
+  inbox: { render: () => collection("inbox"), add: quickCapture },
+  calendar: { render: renderCalendar, add: () => editTodo() },
+  knowledge: { render: () => collection("knowledge"), add: () => workEntry("knowledge") },
+  files: { render: fileCenter },
+  stats: { render: statistics },
+  trash: { render: recycleBin },
+  settings: { render: preferences },
+};
+const navigation = [
+  ["今天", ["today", "activity", "今日工作台", "", "随手记"], ["inbox", "archive", "收件箱", "先记下来，再整理到项目。", "随手记"],
+    ["todos", "check"], ["calendar", "clock", "工作日历", "", "新建待办"]],
+  ["项目", ["overview", "folder", "项目概览"], ["feedback", "list"], ["archive", "box"], ["performance", "chart"],
+    ["knowledge", "spark", "技术知识库", "按现象、原因、解决办法和标签检索。", "记录问题"]],
+  ["记录", ["logs", "document"], ["reports", "timeline"], ["stats", "chart", "统计分析"]],
+  ["资料", ["resources", "globe"], ["contacts", "person"], ["files", "folder", "附件中心"], ["trash", "archive", "回收站"], ["settings", "device", "偏好与连接"]],
+];
+
+for (const [groupName, ...links] of navigation) {
+  $(".modules").append(el("small", "", groupName));
+  for (const [key, glyph, title, hint = "", action = ""] of links) {
+    if (extraPages[key]) sections[key] = [title, hint, action];
+    const link = el("a", "", title || sections[key][0]);
+    link.href = "#" + key;
+    link.prepend(icon(glyph));
+    $(".modules").append(link);
+  }
+}
+const types = {
+  todo: "待办", contact: "同事", release: "版本", environment: "技术环境", commit: "Git 提交",
+  report: "报告", follow: "反馈进展", retire: "失效", document: "文档", sample: "性能测试", resource: "资源",
+  archive: "档案", logs: "日志", knowledge: "知识", inbox: "收件箱", feedback: "反馈", template: "项目模板",
+};
+function releaseUrls() {
+  for (const url of attachmentUrls) URL.revokeObjectURL(url);
+  attachmentUrls = [];
+}
+function refreshView() {
+  if (drawer.open) drawer.close();
+  if (detailProject) renderProjectDetail();
+  else if (section === "overview") render();
+  else if (section === "reports") renderReport();
+  else renderSectionContent();
+}
+async function runAction(action) {
+  try {
+    await action();
+    refreshView();
+  } catch (error) {
+    message($("#notice"), error.message);
+  }
+}
+function selectBox(label, items, current, change) {
+  const select = el("select");
+  select.setAttribute("aria-label", label);
+  options(select, items, current);
+  select.onchange = () => change(select.value);
+  return select;
+}
+function box(title, ...children) {
+  const panel = el("section", "paper stack");
+  panel.append(el("h2", "", title), ...children);
+  return panel;
+}
+function tagField(item) {
+  field("tags", "标签", "text", item?.tags, false, true).placeholder = "用逗号分隔，例如 启动, 微信";
+}
+function headingOf(item) {
+  return item.title || item.name || item.text || item.version || types[item.kind] || "项目";
+}
+function searchable(item) {
+  const fields = ["title", "text", "name", "role", "phone", "description", "tags", "person", "projectName", "day",
+    "type", "category", "basis", "at", "state", "version", "cause", "result", "next", "blocker", "step", "notes",
+    "url", "platform", "device", "scene", "note", "channel", "hash", "unity", "sdk", "checklist", "packages"];
+  return [...fields.map((key) => item[key]), ...(item.files || []).map((f) => f.name),
+    ...(item.links || []).map((p) => p.title), ...Object.keys(item.metrics || {})].join(" ").toLowerCase();
+}
+function matchesQuery(item, text) {
+  const value = searchable(item);
+  return text.trim().toLowerCase().split(/\s+/).every((word) => value.includes(word));
+}
+function summaryRow(item, action = () => preview(item)) {
+  const row = button("", action, "summary-row");
+  row.title = headingOf(item);
+  const label = item.kind === "todo" ? item.priority + " · " + todoState(item) : types[item.kind] || "项目";
+  const meta = [item.due || item.day || item.end || item.start, item.projectId && projectLabel(item), item.tags].filter(Boolean);
+  row.append(el("span", "pill", label), el("strong", "", headingOf(item)), el("small", "", meta.join(" · ")), icon("right"));
+  return row;
+}
+function listPanel(title, items, empty = "暂无记录") {
+  const panel = box(title);
+  if (!items.length) panel.append(el("p", "", empty));
+  for (const item of items) panel.append(summaryRow(item));
+  return panel;
+}
+function showDrawer(title, ...nodes) {
+  $("#drawer h2").textContent = title;
+  $(".drawer-body").replaceChildren(...nodes);
+  if (!drawer.open) drawer.showModal();
+  drawer.scrollTop = 0;
+}
+function recordActions(host, item) {
+  host.append(button("详情与历史", () => preview(item)));
+}
+function revisionPanel(item) {
+  const history = item.kind ? storedRecords.filter((r) => r.kind === "revision" && r.revisionOf === item.id)
+    .map((r) => ({ ...r.snapshot, files: r.files })) : item.history || [];
+  const container = el("div", "stack");
+  for (const prior of [...history].sort((a, b) => b.updated - a.updated)) {
+    const details = el("details");
+    details.append(el("summary", "", new Date(prior.updated).toLocaleString() + " · " + headingOf(prior)));
+    details.append(infoBlock(prior));
+    container.append(details);
+  }
+  return box("修改历史 · " + history.length, container);
+}
+function infoBlock(item) {
+  const block = el("div", "stack");
+  const labels = { title: "标题", description: "描述", text: "内容", role: "岗位", phone: "电话", name: "姓名",
+    day: "日期", at: "时间", tags: "标签", person: "反馈人", source: "来源", type: "类型", state: "状态",
+    priority: "优先级", plan: "计划", due: "截止", repeat: "重复", minutes: "分钟", result: "结果", next: "下一步",
+    blocker: "卡点", step: "下一步", basis: "依据", version: "版本", channel: "渠道", time: "测试时间", device: "设备",
+    scene: "场景", platform: "平台", note: "说明", notes: "备注", category: "分类", url: "链接", cause: "原因",
+    hash: "提交", unity: "Unity", sdk: "SDK", packages: "依赖", start: "开始", end: "截止", progress: "进度 (%)",
+    checklist: "清单", contactName: "联系人", author: "作者", status: "项目状态", inherit: "适用于下级", exclude: "例外项目" };
+  for (const [key, label] of Object.entries(labels)) {
+    let value = item[key];
+    if (value == null || value === "") continue;
+    if (key === "inherit") value = value ? "是" : "否";
+    if (key === "status") value = statuses[value];
+    if (key === "exclude") value = value.map((id) => projects.find((p) => p.id === id)?.title || id);
+    block.append(el("p", "body-text", label + "　" + (Array.isArray(value) ? value.join("\n") : value)));
+  }
+  for (const [label, value] of Object.entries(item.metrics || {})) block.append(el("p", "", label + "　" + value));
+  addAttachments(block, item.files);
+  return block;
+}
+function preview(item) {
+  const actions = el("div", "row-tools");
+  const nodes = [actions, infoBlock(item)];
+  const owner = item.kind ? projects.find((p) => p.id === item.projectId) : item;
+  const links = item.links || (owner ? [owner] : []);
+  for (const link of links) {
+    const project = projects.find((p) => p.id === link.id);
+    if (!project) continue;
+    const anchor = projectLink(project);
+    anchor.onclick = () => drawer.close();
+    actions.append(anchor);
+  }
+  function action(text, open) {
+    actions.append(button(text, () => {
+      drawer.close();
+      open();
+    }, "link-button"));
+  }
+  if (!item.kind) actions.append(button("管理项目", () => manageProject(item), "link-button"));
+  if (item.kind === "feedback") {
+    action("转为待办", () => editTodo(null, item));
+    action("补充 / 更正", () => openEntry("follow", item));
+  }
+  if (item.kind === "todo") action("编辑", () => editTodo(item));
+  if (item.kind === "contact") action("编辑", () => editContact(item));
+  if (item.kind === "inbox") inboxActions(item, actions);
+  if (item.kind === "commit") action("记日志", () => commitLog(item));
+  if (["environment", "knowledge", "release"].includes(item.kind)) action("编辑", () => workEntry(item.kind, item));
+  if (item.kind === "archive") action("编辑档案与范围", () => ruleEditor(item));
+  if (item.kind === "logs" || item.kind === "document") action("编辑", () => openEntry(item.kind, item));
+  if (item.kind === "sample") action("更正", () => correctSample(item));
+  if (item.kind && !["follow", "retire"].includes(item.kind)) actions.append(button("移入回收站", () => trash(item), "danger-link"));
+  const related = records.filter((r) => {
+    if (r.id === item.id) return false;
+    if (item.kind === "contact") return r.contactId === item.id || (!r.contactId && r.person === item.name && colleagues().filter((p) => p.name === item.name).length === 1);
+    return [r.parent, r.origin, r.todoId, r.commitId, r.attachmentSource].includes(item.id) ||
+      [item.parent, item.origin, item.todoId, item.commitId, item.contactId, item.attachmentSource].includes(r.id) ||
+      r.sourceIds?.includes(item.id) || item.sourceIds?.includes(r.id);
+  });
+  if (related.length) nodes.push(listPanel("关联记录", related));
+  nodes.push(revisionPanel(item));
+  showDrawer(types[item.kind] || item.title, ...nodes);
+}
+async function trash(item) {
+  if (!await ask("移至回收站？", "「" + headingOf(item) + "」及附带文件可以在回收站恢复。", "移入回收站", true)) return;
+  await runAction(() => persist([{ ...item, removed: true, updated: Date.now() }]));
+}
+function recycleBin() {
+  results.replaceChildren();
+  for (const item of [...projectStore, ...storedRecords].filter((r) => r.removed)) {
+    const row = el("div", "paper row-tools");
+    row.append(el("strong", "", headingOf(item)), el("small", "", new Date(item.updated).toLocaleString()));
+    if (!item.kind || item.title || item.name || item.text || item.version) row.append(button("恢复", () => runAction(async () => {
+      const restored = { ...item, removed: false, updated: Date.now() };
+      if (item.kind) await persist([restored]);
+      else {
+        if (!projects.some((p) => p.id === item.parentId)) restored.parentId = "";
+        await save((list) => {
+          checkRevision(list, item);
+          const restoredList = list.map((p) => p.id === item.id ? restored : p);
+          for (const child of restoredList.filter((p) => !p.removed && p.formerParent === item.id && p.group === restored.group)) {
+            const prior = child.parentId;
+            child.parentId = item.id;
+            if (ancestors(restored, restoredList).length > 0 && restoredList.some((p) => !p.removed && p.parentId === child.id)) {
+              child.parentId = prior;
+            }
+            delete child.formerParent;
+            child.updated = Math.max(Date.now(), child.updated + 1);
+          }
+          return restoredList;
+        }, $("#notice"));
+      }
+    }), "link-button"));
+    else row.append(el("small", "", "旧版删除记录仅保留标识"));
+    results.append(row);
+  }
+  if (!results.childElementCount) results.append(box("回收站为空"));
+}
+function globalSearch() {
+  const input = el("input");
+  input.type = "search";
+  input.placeholder = "搜索项目、记录、同事、标签与文件名";
+  const list = el("div", "stack");
+  const items = [...projects, ...records.filter((r) => types[r.kind])].sort((a,b) => b.updated - a.updated);
+  input.oninput = () => {
+    const shown = items.filter((item) => matchesQuery(item, input.value));
+    list.replaceChildren(el("small", "", "找到 " + shown.length + " 条记录"));
+    let index = 0;
+    function more() {
+      const slice = shown.slice(index, index + 40);
+      list.append(...slice.map((r) => summaryRow(r)));
+      index += slice.length;
+      if (index < shown.length) {
+        const next = button("加载更多", () => { next.remove(); more(); });
+        list.append(next);
+      }
+    }
+    more();
+  };
+  input.oninput();
+  showDrawer("全局搜索", input, list);
+  input.focus();
+}
+function quickCreate() {
+  const grid = el("div", "stack");
+  for (const [label, action] of [["随手记　⌘ /", quickCapture], ["待办", () => editTodo()], ["工作日志", () => openEntry("logs")],
+    ["反馈", () => openEntry("feedback")], ["项目", () => edit()], ["知识", () => workEntry("knowledge")]]) {
+    grid.append(button(label, () => { drawer.close(); action(); }));
+  }
+  showDrawer("快速创建", grid);
+}
+$("#find").onclick = globalSearch;
+$("#quick").onclick = quickCreate;
+document.addEventListener("keydown", (event) => {
+  if (!(event.metaKey || event.ctrlKey) || event.isComposing || $("dialog[open]")) return;
+  const action = { k: globalSearch, "/": quickCapture, j: quickCreate }[event.key.toLowerCase()];
+  if (action) { event.preventDefault(); action(); }
+});
+$("#sort-projects").value = preference("sort", "due");
+$("#sort-projects").onchange = () => { remember("sort", $("#sort-projects").value); render(); };
+$("#project-mode").onchange = revealMatches;
+function applyAppearance() {
+  document.documentElement.classList.toggle("night", preference("night", false));
+  document.documentElement.classList.toggle("compact", preference("compact", false));
+}
+applyAppearance();
+load();

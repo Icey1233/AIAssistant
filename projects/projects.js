@@ -74,7 +74,24 @@ let view = "list";
 let editing = null;
 let projects = [];
 const symbols = { box: "方块", game: "游戏", code: "开发", globe: "网站", chart: "数据", spark: "灵感", folder: "文件夹" };
-const collapsed = new Set();
+const collapsed = new Set(preference("collapsed", []));
+let projectStore = [];
+function preference(name, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem((demo ? "demo." : "") + storageKey + "." + name) ?? "null") ?? fallback;
+  } catch { return fallback; }
+}
+
+function remember(name, value) {
+  try {
+    localStorage.setItem((demo ? "demo." : "") + storageKey + "." + name, JSON.stringify(value));
+  } catch { message($("#notice"), "浏览器未能保存偏好设置，请检查可用空间。"); }
+}
+
+function setProjects(list) {
+  projectStore = list;
+  projects = list.filter((p) => !p.removed);
+}
 
 function ancestors(project, list = projects) {
   const path = [];
@@ -140,18 +157,20 @@ function validate(data) {
       && Number.isInteger(p.progress) && p.progress >= 0 && p.progress <= 100
       && (p.status === "done") === (p.progress === 100)
       && (p.status !== "planned" || p.progress === 0)
+      && (p.history === undefined || Array.isArray(p.history))
       && typeof p.step === "string" && p.step.length <= 160
       && typeof p.notes === "string" && p.notes.length <= 5000
       && Number.isSafeInteger(p.updated);
     if (!valid) throw new Error("项目资料不完整或格式不正确");
     ids.add(p.id);
   }
-  for (const project of data) ancestors(project, data);
+  const live = data.filter((p) => !p.removed);
+  for (const project of live) ancestors(project, live);
   return data;
 }
 
 function readProjects() {
-  if (demo) return projects;
+  if (demo) return projectStore;
   return validate(JSON.parse(localStorage.getItem(storageKey) ?? "[]"));
 }
 
@@ -162,7 +181,7 @@ function message(node, text = "") {
 
 function load() {
   try {
-    projects = readProjects();
+    setProjects(readProjects());
     message($("#notice"));
     $("#create").disabled = false;
     $("#first-create").disabled = false;
@@ -181,7 +200,8 @@ async function save(change, errorBox) {
     const latest = readProjects();
     const next = validate(change(latest));
     if (!demo) localStorage.setItem(storageKey, JSON.stringify(next));
-    projects = next;
+    setProjects(next);
+    if (!demo) scheduleBackup();
     render();
   }
   try {
@@ -217,6 +237,9 @@ function matches(p, key) {
 }
 
 function compare(a, b) {
+  if (Boolean(a.pin) !== Boolean(b.pin)) return a.pin ? -1 : 1;
+  if ($("#sort-projects").value === "recent") return b.updated - a.updated;
+  if ($("#sort-projects").value === "name") return a.title.localeCompare(b.title, "zh-CN");
   const completed = Number(a.status === "done") - Number(b.status === "done");
   return completed || (a.end || "z").localeCompare(b.end || "z") || b.updated - a.updated;
 }
@@ -227,7 +250,7 @@ function projectButton(p, className) {
   button.addEventListener("click", () => { location.hash = projectHash(p); });
   const label = el("span", "project");
   const copy = el("span", "copy");
-  copy.append(el("strong", "", p.title));
+  copy.append(el("strong", "", (p.pin ? "↑ " : "") + (p.favorite ? "★ " : "") + p.title));
   if (p.description && view === "list") copy.append(el("small", "description", p.description));
   const subtitle = view === "timeline" ? groups[p.group] + " · " + statuses[p.status] : p.step;
   if (subtitle) {
@@ -241,13 +264,21 @@ function projectButton(p, className) {
   return button;
 }
 
-function statusProgress(status, progress) {
+function statusProgress(status, progress, saved = 0) {
   if (status === "done") return 100;
-  if (status === "planned" || progress === 100) return 0;
+  if (status === "planned") return 0;
+  if (progress === 100 || progress === 0) return saved;
   return progress;
 }
 
 function saveProject(original, data, errorBox) {
+  if (original) {
+    const { history = [], symbol, ...prior } = original;
+    if (symbol !== data.symbol && data.symbol !== undefined) prior.symbol = symbol;
+    data = { ...original, ...data, history: [...history, prior] };
+  }
+  if (["active", "paused"].includes(data.status)) data.resume = data.progress;
+  if (original && ["active", "paused"].includes(original.status) && ["done", "planned"].includes(data.status)) data.resume = original.progress;
   if (data.status === "done") {
     const completed = original?.completedOn || today;
     data.completedOn = completed < data.start ? data.start : completed;
@@ -255,9 +286,10 @@ function saveProject(original, data, errorBox) {
   data.updated = Math.max(Date.now(), (original?.updated ?? 0) + 1);
   return save((items) => {
     checkRevision(items, original);
-    if (original && original.group !== data.group && items.some((p) => p.parentId === original.id)) {
+    if (original && original.group !== data.group && items.some((p) => !p.removed && p.parentId === original.id)) {
       throw new Error("请先将子项目移到同一归属的其他上级或顶级，再更改归属。");
     }
+    if (original && original.parentId !== data.parentId) delete data.formerParent;
     return [...items.filter((p) => p.id !== data.id), data];
   }, errorBox);
 }
@@ -274,7 +306,7 @@ function quickEdit(project, key, control, label) {
       return;
     }
     const next = { ...project, [key]: value };
-    if (key === "status") next.progress = statusProgress(value, project.progress);
+    if (key === "status") next.progress = statusProgress(value, project.progress, project.resume);
     control.disabled = true;
     message($("#notice"));
     if (await saveProject(project, next, $("#notice"))) {
@@ -311,6 +343,25 @@ function statusCell(p) {
   return status;
 }
 
+function progressButton(project) {
+  const control = button(project.progress + "%", () => {
+    beginDialog("调整进度", "保存进度", async ({ progress }) => {
+      const value = Number(progress);
+      let status = project.status;
+      if (value === 100) status = "done";
+      else if (status === "done" || (value && status === "planned")) status = "active";
+      if (!await saveProject(project, { ...project, progress: value, status }, editorError)) return false;
+      showSection();
+    });
+    const input = field("progress", project.title + " · 进度 (%)", "number", project.progress, true, true);
+    input.min = 0;
+    input.max = 100;
+    recordDialog.showModal();
+  }, "progress");
+  control.title = "调整进度";
+  return control;
+}
+
 function listRow(p) {
   const row = el("div", "row " + p.group);
   row.append(projectButton(p, "open-project"));
@@ -320,15 +371,17 @@ function listRow(p) {
   const start = dateCell(p, "start");
   const end = dateCell(p, "end", due);
   const status = statusCell(p);
-  const progress = el("span", "progress", p.progress + "%");
+  const progress = progressButton(p);
   const track = el("span");
   const fill = el("i");
   fill.style.width = p.progress + "%";
   track.append(fill);
   progress.prepend(track);
   if (due.label) progress.append(el("small", "mobile-due " + due.type, due.label));
-  const editIcon = icon("right");
-  editIcon.className = "edit";
+  const editIcon = button("", () => preview(p), "edit");
+  editIcon.title = "快速预览";
+  editIcon.setAttribute("aria-label", "预览" + p.title);
+  editIcon.append(icon("right"));
   row.append(category, status, start, end, progress, editIcon);
   return row;
 }
@@ -365,6 +418,7 @@ function renderList(items) {
         toggle.onclick = () => {
           if (open) collapsed.add(item.id);
           else collapsed.delete(item.id);
+          remember("collapsed", [...collapsed]);
           renderList(items);
           host.querySelectorAll(".tree-toggle")[index].focus({ preventScroll: true });
         };
@@ -430,10 +484,17 @@ function render() {
   const first = !projects.length && !demo;
   $("main").classList.toggle("first", first);
   $("#first-create").hidden = !first;
-  const scoped = projects.filter((p) => group === "all" || group === p.group);
+  const mode = $("#project-mode").value;
+  const visible = projects.filter((p) => {
+    if (mode === "all") return true;
+    const archived = p.archived || ancestors(p).some((item) => item.archived);
+    if (mode === "archived") return archived;
+    return !archived && (mode !== "favorite" || p.favorite);
+  });
+  const scoped = visible.filter((p) => group === "all" || group === p.group);
   const query = search.value.toLowerCase().trim();
   let items = scoped.filter((p) => matches(p, filter.value)
-    && [p.title, p.description, p.step].join(" ").toLowerCase().includes(query)).sort(compare);
+    && [p.title, p.description, p.step, p.tags].join(" ").toLowerCase().includes(query)).sort(compare);
 
   $(".today").textContent = new Intl.DateTimeFormat("zh-CN", {
     year: "numeric", month: "long", day: "numeric", weekday: "long", timeZone: "UTC",
@@ -441,7 +502,7 @@ function render() {
   for (const button of all("[data-group]")) {
     const key = button.dataset.group;
     button.setAttribute("aria-pressed", String(key === group));
-    button.querySelector("span").textContent = projects.filter((p) => key === "all" || p.group === key).length;
+    button.querySelector("span").textContent = visible.filter((p) => key === "all" || p.group === key).length;
   }
   for (const button of all("[data-filter]")) {
     const key = button.dataset.filter;
@@ -596,6 +657,7 @@ function edit(project = null, parent = null) {
   for (const key of ["title", "group", "status", "start", "end", "progress", "step", "notes"]) {
     fields[key].value = values[key];
   }
+  fields.tags.value = values.tags || "";
   fields.description.value = values.description || "";
   parentOptions(parent?.id || values.parentId);
   setupIconPicker(editor, values.symbol || (values.group === "company" ? "box" : "spark"));
@@ -608,7 +670,7 @@ function edit(project = null, parent = null) {
 fields.start.oninput = () => { fields.end.min = fields.start.value; };
 fields.title.oninput = () => fields.title.setCustomValidity("");
 fields.status.onchange = () => {
-  fields.progress.value = statusProgress(fields.status.value, Number(fields.progress.value));
+  fields.progress.value = statusProgress(fields.status.value, Number(fields.progress.value), editing?.resume ?? (editing?.progress < 100 ? editing.progress : 0));
   updateProgress();
 };
 fields.progress.oninput = () => {
@@ -643,6 +705,8 @@ form.onsubmit = async (event) => {
   if (!saved) return;
   editor.close();
   for (const parent of ancestors(data)) collapsed.delete(parent.id);
+  remember("collapsed", [...collapsed]);
+  if (!original) $("#project-mode").value = "live";
   if (group !== "all") group = data.group;
   if (!matches(data, filter.value)) filter.value = "all";
   search.value = "";
@@ -651,7 +715,7 @@ form.onsubmit = async (event) => {
     month = monthStart(data.start);
   }
   render();
-  if (detailProject) {
+  if (detailProject || section !== "overview") {
     if (original) showSection();
     else location.hash = projectHash(data);
   }
@@ -677,8 +741,12 @@ $("#delete").onclick = async () => {
   if (!await ask("删除项目？", "将删除「" + original.title + "」及其项目备注。" + note + "已有日志、反馈和档案仍可按原项目名查找。", "确认删除", true)) return;
   const removed = await save((items) => {
     checkRevision(items, original);
-    return items.filter((p) => p.id !== original.id).map((p) => p.parentId === original.id
-      ? { ...p, parentId: original.parentId || "", updated: Math.max(Date.now(), p.updated + 1) } : p);
+    return items.map((p) => {
+      const updated = Math.max(Date.now(), p.updated + 1);
+      if (p.id === original.id) return { ...p, removed: true, updated };
+      if (p.parentId === original.id && !p.removed) return { ...p, parentId: original.parentId || "", updated, formerParent: original.id };
+      return p;
+    });
   }, form.querySelector('[role="alert"]'));
   if (removed) {
     editor.close();
@@ -690,76 +758,8 @@ for (const button of all("[data-close]")) {
 }
 $("#create").onclick = () => edit();
 $("#first-create").onclick = () => edit();
-$("#backup").onclick = () => {
-  message(backups.querySelector('[role="alert"]'));
-  backups.showModal();
-};
-$("#export").onclick = async () => {
-  let file;
-  try {
-    const records = await exportRecords();
-    file = new Blob([JSON.stringify({ format: storageKey, projects, records })], { type: "application/json" });
-  } catch {
-    message(backups.querySelector('[role="alert"]'), "导出失败，请检查本机存储和可用空间。");
-    return;
-  }
-  const link = el("a");
-  link.href = URL.createObjectURL(file);
-  link.download = "猫死机-项目备份-" + today + ".json";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-  backups.close();
-};
-$("#import").onclick = () => $("#file").click();
-$("#file").onchange = async (event) => {
-  const file = event.target.files[0];
-  event.target.value = "";
-  if (!file) return;
-  const errorBox = backups.querySelector('[role="alert"]');
-  let incoming;
-  let records;
-  try {
-    const data = JSON.parse(await file.text());
-    if (data.format !== storageKey) throw new Error();
-    incoming = validate(data.projects);
-    records = decodeRecords(data.records ?? []);
-  } catch {
-    message(errorBox, "无法读取备份，请选择由本页导出的完整 JSON 文件。");
-    return;
-  }
-  if (!await ask("导入备份？", "文件里有 " + incoming.length + " 个项目和 " + records.length + " 条相关记录。按最近保存时间合并。", "确认导入")) return;
-  function mergeProjects(items) {
-    const merged = new Map(items.map((p) => [p.id, p]));
-    for (const project of incoming) {
-      if (!merged.has(project.id) || merged.get(project.id).updated < project.updated) {
-        merged.set(project.id, project);
-      }
-    }
-    return [...merged.values()];
-  }
-  try {
-    validate(mergeProjects(readProjects()));
-  } catch (error) {
-    message(errorBox, "项目合并失败。" + error.message);
-    return;
-  }
-  try {
-    await mergeRecords(records);
-  } catch {
-    message(errorBox, "记录导入失败，请检查可用空间和文件内容。");
-    return;
-  }
-  const imported = await save(mergeProjects, errorBox);
-  if (imported) {
-    backups.close();
-    reset();
-    showSection();
-  } else {
-    message(errorBox, "工作记录已合并，项目清单保存失败。请检查可用空间后重新导入。");
-  }
-};
-
 function reset() {
+  $("#project-mode").value = "live";
   filter.value = "all";
   search.value = "";
   group = "all";
@@ -797,7 +797,7 @@ $("#next").onclick = () => { month = monthStart(addDays(month, 31)); render(); }
 $("#current").onclick = () => { month = monthStart(today); render(); };
 
 if (demo) {
-  projects = examples();
+  setProjects(examples());
   $(".demo-note").hidden = false;
   $("#backup").hidden = true;
   $("#storage-hint").hidden = true;
@@ -815,5 +815,5 @@ setInterval(() => {
   if (month === monthStart(today)) month = monthStart(next);
   today = next;
   render();
+  if (ready && !reportDirty) showSection();
 }, 60000);
-load();

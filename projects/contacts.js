@@ -19,7 +19,7 @@ function editContact(original) {
     };
     await persist([contact]);
     resetFilters();
-    renderContacts();
+    refreshView();
   });
   field("name", "姓名", "text", original?.name, true, true).maxLength = 60;
   field("role", "岗位", "text", original?.role).placeholder = "例如：数值策划";
@@ -59,7 +59,7 @@ function renderContacts() {
     const phone = el("div", "contact-phone", person.phone || "电话未填写");
     if (person.phone) phone.append(copyButton("复制电话", person.phone));
     const actions = el("div", "entry-actions");
-    actions.append(button("编辑", () => editContact(person)), button("移除", () => removeContact(person)));
+    actions.append(button("关联记录", () => preview(person)), button("编辑", () => editContact(person)), button("移除", () => removeContact(person)));
     card.append(badge, bio, phone, actions);
     grid.append(card);
   }

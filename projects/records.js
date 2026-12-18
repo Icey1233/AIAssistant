@@ -25,6 +25,12 @@ const sources = ["策划", "投放", "测试", "其他"];
 let section = "overview";
 let detailProject = null;
 let records = [];
+let storedRecords = [];
+function setRecords(entries) {
+  storedRecords = entries;
+  const deleted = new Set(entries.filter((item) => item.removed).map((item) => item.id));
+  records = entries.filter((r) => !r.removed && r.kind !== "revision" && !deleted.has(r.parent));
+}
 let focusedProject = "";
 let recordDatabase;
 let ready = false;
@@ -56,14 +62,32 @@ async function database() {
 }
 
 async function readRecords() {
-  if (demo) return records;
+  if (demo) return storedRecords;
   const db = await database();
   return requestResult(db.transaction("records").objectStore("records").getAll());
 }
 
 async function persist(entries, merge = false) {
+  const previous = new Map(storedRecords.map((item) => [item.id, item]));
+  if (!merge) {
+    const revisions = [];
+    entries = entries.map((entry) => {
+      const old = previous.get(entry.id);
+      if (!old) return entry;
+      const updated = Math.max(entry.updated, old.updated + 1);
+      if (entry.removed) return { ...old, removed: true, updated };
+      if (!old.removed && old.kind !== "revision") {
+        const { files, secret, plainPassword, ...snapshot } = old;
+        revisions.push({ id: crypto.randomUUID(), kind: "revision", group: old.group, day: today,
+          updated, projectId: old.projectId, revisionOf: old.id, snapshot, files });
+      }
+      return { ...entry, updated };
+    }).concat(revisions);
+  }
   if (demo) {
-    records = [...records.filter((record) => !entries.some((item) => item.id === record.id)), ...entries];
+    const next = new Map(previous);
+    for (const entry of entries) next.set(entry.id, entry);
+    setRecords([...next.values()]);
     return;
   }
   const db = await database();
@@ -79,7 +103,7 @@ async function persist(entries, merge = false) {
     request.onsuccess = () => {
       const existing = request.result;
       if (merge && existing?.updated >= item.updated) return;
-      if (!merge && existing?.updated !== records.find((r) => r.id === item.id)?.updated) {
+      if (!merge && existing?.updated !== previous.get(item.id)?.updated) {
         conflict = true;
         tx.abort();
         return;
@@ -88,7 +112,8 @@ async function persist(entries, merge = false) {
     };
   }
   await complete;
-  records = await readRecords();
+  setRecords(await readRecords());
+  scheduleBackup();
 }
 
 async function mergeRecords(items) {
@@ -120,13 +145,19 @@ function decodeRecords(items) {
   const ids = new Set();
   return items.map((entry) => {
     if (typeof entry.id !== "string" || !entry.id || ids.has(entry.id) ||
-        !["logs", "feedback", "follow", "archive", "retire", "report", "settings", "document", "metrics", "sample", "resource", "contact", "todo"].includes(entry.kind) ||
+        !["logs", "feedback", "follow", "archive", "retire", "report", "settings", "document", "metrics", "sample", "resource", "contact", "todo", "revision", "inbox", "knowledge", "release", "environment", "template", "commit", "reportTemplate"].includes(entry.kind) ||
         !Object.hasOwn(groups, entry.group) || !Number.isSafeInteger(entry.updated) ||
         !validDay(entry.day) || !Array.isArray(entry.files)) throw new Error("记录格式错误");
     ids.add(entry.id);
     if (entry.kind === "settings" && (!Number.isInteger(entry.dueDay) || entry.dueDay < 1 || entry.dueDay > 31)) {
       throw new Error("提交日无效");
     }
+    for (const key of ["checklist", "exclude", "activityIds", "sourceIds"]) {
+      if (entry[key] !== undefined && (!Array.isArray(entry[key]) || entry[key].some((value) => typeof value !== "string"))) {
+        throw new Error("关联记录或清单格式错误");
+      }
+    }
+    if (entry.kind === "revision" && (!entry.snapshot || typeof entry.revisionOf !== "string")) throw new Error("历史版本无效");
     if (entry.kind === "resource" && !entry.removed) validateResource(entry);
     if (entry.kind === "todo" && !entry.removed) validateTodo(entry);
     if (entry.kind === "contact" && !entry.removed && (typeof entry.name !== "string" || !entry.name.trim() ||
@@ -206,7 +237,7 @@ function projectLabel(entry) {
 }
 
 function rulesFor(project) {
-  return records.filter((r) => r.kind === "archive" && r.projectId === project.id && r.group === project.group &&
+  return records.filter((r) => r.kind === "archive" && appliesTo(r, project) &&
     r.type === "硬性约束" && !isRetired(r));
 }
 
@@ -219,17 +250,24 @@ function showProjectRules(project) {
 }
 
 function resetFilters() {
-  for (const id of ["record-search", "from", "to", "source-filter", "state-filter", "kind-filter"]) {
+  for (const id of ["record-search", "from", "to", "source-filter", "state-filter", "kind-filter", "priority-filter"]) {
     $("#" + id).value = "";
   }
 }
 
 function showSection() {
-  const next = location.hash.slice(1);
+  const next = location.hash.slice(1) || "today";
+  if (drawer.open) drawer.close();
+  releaseUrls();
   const previous = detailProject;
+  if (next !== section) window.scrollTo(0, 0);
   detailProject = location.hash.startsWith("#project/") ? projects.find((p) => projectHash(p) === location.hash) : null;
   if (previous && !detailProject && !focusedProject && ["logs", "feedback", "archive", "performance"].includes(next)) {
     focusedProject = previous.id;
+  }
+  if (detailProject?.id !== previous?.id) {
+    detailTab = "总览";
+    includeChildren = true;
   }
   section = Object.hasOwn(sections, next) ? next : "overview";
   for (const link of all(".modules a")) {
@@ -245,7 +283,7 @@ function showSection() {
     focusedProject = "";
     return;
   }
-  $(".storage-note").textContent = demo ? "示例预览中的修改仅在本次预览有效。" : "资料和附件仅保存在当前浏览器，请定期导出数据备份。";
+  $(".storage-note").textContent = demo ? "" : "资料和附件保存在当前浏览器。";
   if (detailProject) {
     results.hidden = $("#report-panel").hidden = true;
     scope.value = detailProject.group;
@@ -261,6 +299,15 @@ function showSection() {
   const add = $("#add-entry");
   add.hidden = !action;
   add.replaceChildren(icon("plus"), document.createTextNode(action));
+  $(".record-filters").hidden = Boolean(extraPages[section]);
+  results.hidden = $("#report-panel").hidden = true;
+  results.replaceChildren();
+  if (extraPages[section]) {
+    results.hidden = false;
+    resetFilters();
+    extraPages[section].render();
+    return;
+  }
   const report = section === "reports";
   const perf = section === "performance";
   const resources = section === "resources";
@@ -284,18 +331,19 @@ function showSection() {
   const choices = todos ? todoProjectOptions() : availableProjects(true);
   options(projectSelect, perf ? choices : [["", "全部项目"], ...choices], focusedProject);
   focusedProject = "";
-  const kinds = { resources: ["网址与账号", "常用文档"], archive: ruleTypes, todos: ["待完成", "已完成"] };
+  const kinds = { resources: ["网址与账号", "常用文档"], archive: ruleTypes, todos: todoStates };
   $("#kind-filter").setAttribute("aria-label", todos ? "待办状态" : "筛选类型");
   options($("#kind-filter"), [["", todos ? "全部状态" : "全部类型"], ...(kinds[section] || feedbackTypes)], "");
   if (report) {
     if (!reportDirty) reportKey = "";
     renderReport();
   } else renderSectionContent();
-  if (todos) options($("#priority-filter"), ["", "高", "中", "低"], "");
+
 }
 
 function renderSectionContent() {
-  if (section === "performance") renderPerformance();
+  if (extraPages[section]) extraPages[section].render();
+  else if (section === "performance") renderPerformance();
   else if (section === "resources") renderResources();
   else if (section === "contacts") renderContacts();
   else if (section === "todos") renderTodos();
@@ -355,7 +403,7 @@ function entryCard(r) {
     const state = history.at(-1)?.state || r.state;
     header.append(el("span", "status " + (state === "已解决" ? "done" : "active"), state));
     header.append(el("span", "", [r.type, r.source, r.person, r.version].filter(Boolean).join(" · ")));
-    actions.append(button("补充进展", () => openEntry("follow", r)),
+    actions.append(button("转为待办", () => editTodo(null, r)), button("补充进展", () => openEntry("follow", r)),
       button("转为项目档案", () => openEntry("archive", r)),
       button("记工作日志", () => openEntry("logs", r)));
   } else if (r.kind === "archive") {
@@ -376,14 +424,10 @@ function entryCard(r) {
   for (const [label, value] of [["结果", r.result], ["卡点", r.blocker], ["下一步", r.next], ["依据", r.basis]]) {
     if (value) card.append(el("p", "body-text", label + " · " + value));
   }
+  if (r.tags) header.append(el("span", "pill", r.tags));
   if (r.origin) {
     const source = records.find((item) => item.id === r.origin);
-    if (source) actions.append(button("查看原始反馈", () => {
-      scope.value = source.group;
-      focusedProject = source.projectId;
-      location.hash = "feedback";
-      jumpTo = source.id;
-    }));
+    if (source) actions.append(button("查看原始反馈", () => preview(source)));
   }
   if (r.kind !== "logs") {
     card.append(el("small", "saved-time", "录入于 " + new Date(r.updated).toLocaleString("zh-CN", {hour12:false})));
@@ -395,7 +439,8 @@ function entryCard(r) {
     addAttachments(item, event.files);
     card.append(item);
   }
-  if (actions.childElementCount) card.append(actions);
+  recordActions(actions, r);
+  card.append(actions);
   return card;
 }
 
@@ -421,7 +466,7 @@ function renderEntries() {
     const thread = [entry, ...history];
     if (!thread.some((item) => (!from || item.day >= from) && (!to || item.day <= to))) return false;
     const text = thread.flatMap((item) => [item.title, item.projectName, projectLabel(entry), item.text,
-      item.basis, item.source, item.person, item.type, item.version, item.state, item.result, item.next, item.blocker,
+      item.tags, item.basis, item.source, item.person, item.type, item.version, item.state, item.result, item.next, item.blocker,
       ...(item.files || []).map((file) => file.name)]);
     return text.join(" ").toLowerCase().includes(query);
   });
@@ -502,6 +547,7 @@ function attachments(existing = []) {
   const drop = el("div", "drop full", resource ? "拖入文档，或在此窗口粘贴截图" : "拖入文件，或在此窗口粘贴聊天截图");
   const uploaded = el("div", "pending full");
   recordFields.append(drop, uploaded);
+  if (recordForm.elements.namedItem("person")) addRecognition();
   function refresh() {
     uploaded.replaceChildren();
     pendingFiles.forEach((file, i) => {
@@ -510,6 +556,9 @@ function attachments(existing = []) {
         pendingFiles.splice(i, 1);
         refresh();
       }));
+      if (/^image\/(png|jpeg|webp|gif)$/.test(file.type)) {
+        row.append(button("标注 / 打码", () => annotate(file, add)));
+      }
       uploaded.append(row);
     });
   }
@@ -559,70 +608,79 @@ function beginDialog(title, action, submit) {
   };
 }
 
-function openEntry(kind, original) {
+function openEntry(kind, original, seed = {}) {
   const editingLog = original?.kind === "logs";
   const fromFeedback = original?.kind === "feedback";
   const follow = kind === "follow" || kind === "retire";
   const log = kind === "logs";
   const doc = kind === "document";
-  const projectsHere = availableProjects();
+  const editingDoc = original?.kind === "document";
+  const base = editingDoc || editingLog ? original : seed;
+  const ownerGroup = original?.group || projects.find((p) => p.id === seed.projectId)?.group || seed.group || detailProject?.group || scope.value;
+  const projectsHere = projects.filter((p) => p.group === ownerGroup).map((p) => [p.id, projectPath(p)]);
   if (!follow && !log && !projectsHere.length && !original) return createProjectHere();
   const headings = { logs: editingLog ? "编辑日志" : "写工作日志", feedback: "记录反馈", follow: "补充进展",
     archive: "新增档案", retire: "标记失效", document: "添加文档与附件" };
   beginDialog(headings[kind], follow ? "追加记录" : "保存", async (data) => {
-    const selectedId = detailProject?.id ?? data.projectId ?? original?.projectId ?? "";
+    const selectedId = data.projectId ?? original?.projectId ?? seed.projectId ?? detailProject?.id ?? "";
     const project = projects.find((item) => item.id === selectedId);
     if (doc && !data.url && !pendingFiles.length) throw new Error("请填写文档链接或添加附件。");
     if (data.url && !/^https?:\/\//i.test(data.url)) throw new Error("文档链接需要使用 http 或 https。");
     if (log) data.include = Boolean(data.include);
     const entry = {
-      ...data, kind, id: editingLog ? original.id : crypto.randomUUID(),
-      updated: Date.now(), files: pendingFiles, group: scope.value,
+      ...base, ...data, kind, id: editingLog || editingDoc ? original.id : crypto.randomUUID(),
+      updated: Date.now(), files: pendingFiles, group: ownerGroup,
       projectId: selectedId, projectName: project?.title || (original?.projectId === selectedId ? original.projectName : "") || "其他工作",
     };
     if (follow) entry.parent = original.id;
+    if (kind === "archive") entry.inherit = Boolean(data.inherit);
     if (fromFeedback && !follow || editingLog && original.origin) entry.origin = editingLog ? original.origin : original.id;
-    await persist([entry]);
+    const changes = [entry];
+    if (seed.inboxId) changes.push({ ...records.find((r) => r.id === seed.inboxId), removed: true, updated: Date.now() });
+    await persist(changes);
     resetFilters();
-    if (detailProject) {
+    if (detailProject && inDetail(entry)) {
+      detailTab = follow ? sections[original.kind][0] : doc ? "文档与附件" : sections[kind][0];
       renderProjectDetail();
-      const target = follow ? original.id : entry.id;
-      document.getElementById("detail-" + target)?.scrollIntoView({ block: "center" });
+      $(".detail-content").scrollIntoView({ block: "nearest" });
       return;
     }
-    if (kind === "archive" || doc || log) {
-      if (section !== (log ? "logs" : "archive")) {
-        focusedProject = selectedId;
-        location.hash = log ? "logs" : "archive";
-        return;
-      }
+    const destination = follow ? original.kind : doc ? "archive" : kind;
+    if (section !== destination || scope.value !== ownerGroup) {
+      scope.value = ownerGroup;
+      focusedProject = selectedId;
+      jumpTo = follow ? original.id : entry.id;
+      if (section === destination) showSection();
+      else location.hash = destination;
+      return;
     }
     if (projectSelect.value) projectSelect.value = selectedId;
     jumpTo = follow ? original.id : entry.id;
     renderEntries();
   });
-  if (original && !editingLog) recordFields.append(el("p", "full", projectLabel(original) + " · " + original.title));
+  if (original && !editingLog && !editingDoc) recordFields.append(el("p", "full", projectLabel(original) + " · " + original.title));
   if (!follow) {
     const items = log ? [["", "其他工作"], ...projectsHere] : projectsHere;
     if (original?.projectId && !items.some(([id]) => id === original.projectId)) items.push([original.projectId, original.projectName]);
-    const chosen = original?.projectId ?? projectSelect.value;
+    const chosen = original?.projectId ?? seed.projectId ?? (section === kind || detailProject || doc ? projectSelect.value : "");
     const project = field("projectId", "所属项目", items, chosen, !log, true);
-    if (fromFeedback || detailProject) project.disabled = true;
+    if (fromFeedback || detailProject || seed.commitId) project.disabled = true;
   }
-  field("day", kind === "feedback" ? "收到日期" : "日期", "date", editingLog ? original.day : today, true, log || doc || kind === "retire");
+  field("day", kind === "feedback" ? "收到日期" : "日期", "date", base.day || today, true, log || doc || kind === "retire");
   if (log) {
-    field("text", "今天做了什么", "textarea", editingLog ? original.text : "", true, true);
+    field("text", "今天做了什么", "textarea", base.text || "", true, true);
     field("result", "结果或数据", "text", editingLog ? original.result : "", false, true);
     field("blocker", "卡点", "text", editingLog ? original.blocker : "");
     field("next", "下一步", "text", editingLog ? original.next : "");
     field("include", "用于周报和月报", "checkbox", editingLog ? original.include : true, false, true);
   } else if (doc) {
-    field("title", "资料名称", "text", "", true, true);
-    field("url", "文档链接", "url", "", false, true).placeholder = "https://…";
-    field("text", "说明或版本（选填）", "text", "", false, true);
-    attachments();
+    field("title", "资料名称", "text", base.title, true, true);
+    field("url", "文档链接", "url", base.url, false, true).placeholder = "https://…";
+    field("text", "说明或版本（选填）", "text", base.text, false, true);
+    attachments(base.files);
   } else if (kind === "archive") {
     field("type", "档案分类", ruleTypes);
+    field("inherit", "适用于所有下级项目", "checkbox", true);
     field("title", "标题", "text", original?.title || "", true, true).placeholder = "例如：禁止升级 SDK";
     field("text", "具体约定或操作步骤", "textarea", "", true, true).rows = 5;
     field("basis", "依据或确认人", "text", original?.person || "", false, true);
@@ -636,14 +694,16 @@ function openEntry(kind, original) {
       feedbackPerson(source);
       field("type", "类型", feedbackTypes);
       field("version", "涉及版本或渠道", "text");
-      field("title", "标题", "text", "", true, true);
-      field("text", "对方原话或需求描述", "textarea", "", true, true);
+      field("title", "标题", "text", base.title, true, true);
+      field("text", "对方原话或需求描述", "textarea", base.text, true, true);
     }
     field("state", "处理状态", statusesForFeedback, follow ? "处理中" : "待确认", true, true);
     if (follow) field("text", "处理结果、变更内容或确认人", "textarea", "", true, true);
-    attachments();
+    attachments(base.files);
     recordFields.append(el("p", "full", "保存后保留原始内容，后续变化通过「补充进展」追加。"));
   }
+  if (!follow) tagField(base);
+  if (log) attachments(base.files);
   recordDialog.showModal();
 }
 
@@ -654,8 +714,8 @@ function renderLibrary() {
   library.append(heading);
   const query = $("#record-search").value.toLowerCase().trim();
   const material = records.filter((item) => {
-    if (!["feedback", "follow", "archive", "document"].includes(item.kind)) return false;
-    if (item.group !== scope.value || (projectSelect.value && item.projectId !== projectSelect.value)) return false;
+    if (!["feedback", "follow", "archive", "document", "logs", "knowledge", "release", "todo"].includes(item.kind)) return false;
+    if (detailProject ? !inDetail(item) : item.group !== scope.value || (projectSelect.value && item.projectId !== projectSelect.value)) return false;
     if (item.kind !== "document" && !item.files?.length) return false;
     if ($("#from").value && item.day < $("#from").value || $("#to").value && item.day > $("#to").value) return false;
     const parent = records.find((r) => r.id === item.parent);
@@ -684,6 +744,12 @@ function renderLibrary() {
     } else row.append(el("strong", "", name));
     if (entry.kind === "document" && entry.text) row.append(el("p", "", entry.text));
     addAttachments(row, entry.files);
+    if (entry.kind === "document") {
+      const actions = el("div", "entry-actions");
+      actions.append(button("编辑", () => openEntry("document", entry)));
+      recordActions(actions, entry);
+      row.append(actions);
+    }
     library.append(row);
   }
   return library;
@@ -742,7 +808,7 @@ function renderReport() {
     const toggle = el("input");
     toggle.type = "checkbox";
     toggle.value = item.id;
-    toggle.checked = item.kind === "logs";
+    toggle.checked = reportOriginal?.sourceIds ? reportOriginal.sourceIds.includes(item.id) : item.kind === "logs";
     const body = el("span");
     body.append(el("strong", "", item.day + " · " + (item.kind === "logs" ? projectLabel(item) : "已保存周报")), el("span", "", item.text));
     label.append(toggle, body);
@@ -756,6 +822,7 @@ function renderReport() {
       checkbox.disabled = entry.kind === "logs" && weeks.some((week) => entry.day >= week.day && entry.day <= week.end);
     }
   };
+  sourcesPanel.onchange();
 }
 
 function selectedSources() {
@@ -791,7 +858,7 @@ function buildReport() {
       if (notes.length) lines.push(label + "：" + notes.join("、"));
     }
   }
-  return lines.join("\n");
+  return applyReportTemplate(lines.join("\n"), range);
 }
 
 async function copyText(text) {
@@ -806,6 +873,11 @@ function showPrompt(title, prompt) {
   beginDialog(title, "复制给 AI", async (data) => copyText(data.prompt));
   recordFields.append(el("p", "full", "先检查和删减内容，再复制到你使用的 AI。此页不会自动发送资料。"));
   field("prompt", "可编辑的提示词", "textarea", prompt, true, true).rows = 13;
+  if (section === "reports") aiReview(recordForm.elements.prompt, (text) => {
+    reportText.value = text;
+    reportText.dispatchEvent(new Event("input"));
+    recordDialog.close();
+  });
   recordDialog.showModal();
 }
 
@@ -842,7 +914,8 @@ async function saveReport() {
   }
   const [, reportGroup, kind, start] = reportKey.split(":");
   const item = { kind: "report", id: reportKey, group: reportGroup, day: start, period: kind,
-    end: kind === "week" ? addDays(start, 6) : monthEnd(start), text: reportText.value, updated: Date.now() };
+    end: kind === "week" ? addDays(start, 6) : monthEnd(start), text: reportText.value, sourceIds: selectedSources().map((r) => r.id),
+    sourceVersions: Object.fromEntries(selectedSources().map((r) => [r.id, r.updated])), updated: Date.now() };
   try {
     await persist([item]);
     reportOriginal = item;
@@ -881,7 +954,8 @@ $("#schedule").onclick = () => {
 };
 
 $("#add-entry").onclick = () => {
-  if (section === "resources") editResource();
+  if (extraPages[section]) extraPages[section].add();
+  else if (section === "resources") editResource();
   else if (section === "contacts") editContact();
   else if (section === "todos") editTodo();
   else openEntry(section);
@@ -919,8 +993,8 @@ window.addEventListener("beforeunload", (event) => {
 });
 
 async function startRecords() {
-  if (demo) records = sampleRecords();
-  else records = await readRecords();
+  setRecords(demo ? sampleRecords() : await readRecords());
+  if (!demo) initBackup();
   ready = true;
   reportDay.value = today;
   const monthAnchor = Number(today.slice(-2)) <= submissionDay() ? addDays(monthStart(today), -1) : today;

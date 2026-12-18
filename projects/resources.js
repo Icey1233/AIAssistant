@@ -81,7 +81,7 @@ function editResource(original, type = $("#kind-filter").value) {
     if (!data.url && !files.length) throw new Error("请填写网址或添加文件。");
     const entry = {
       id, kind: "resource", group: scope.value, day: today, updated: Date.now(), files,
-      title: data.title.trim(), url: data.url, type: data.type, account: data.account, text: data.text,
+      category: data.category.trim(), tags: data.tags, title: data.title.trim(), url: data.url, type: data.type, account: data.account, text: data.text,
     };
     if (data.password && data.encrypt) {
       if (!data.phrase || data.phrase !== data.repeat) throw new Error("请两次输入相同的解锁口令。");
@@ -124,6 +124,8 @@ function editResource(original, type = $("#kind-filter").value) {
     hint.textContent = protectedPassword ? "请记住解锁口令，遗忘后无法找回密码。" : "密码将以明文保存在当前浏览器和导出的备份中。";
   };
   password.oninput();
+  field("category", "自定义分类", "text", original?.category).placeholder = "例如 渠道后台";
+  tagField(original);
   field("text", "备注", "text", original?.text, false, true);
   attachments(original?.files);
   recordDialog.showModal();
@@ -148,10 +150,14 @@ function renderResources() {
   const query = $("#record-search").value.toLowerCase().trim();
   const kind = $("#kind-filter").value;
   const items = records.filter((r) => r.kind === "resource" && r.group === scope.value && (!kind || kind === r.type) && !r.removed)
-    .filter((r) => [r.title, r.text, r.url, r.account, ...r.files.map((f) => f.name)].join(" ").toLowerCase().includes(query))
+    .filter((r) => [r.title, r.text, r.url, r.account, r.tags, r.category, ...r.files.map((f) => f.name)].join(" ").toLowerCase().includes(query))
     .sort((a, b) => b.updated - a.updated);
   const grid = el("div", "resource-grid");
-  results.replaceChildren(grid);
+  const categories = [...new Set(items.map((r) => r.category).filter(Boolean))];
+  const chooser = selectBox("资源分类", [["", "所有分类"], ...categories], "", (category) => {
+    for (const card of grid.children) card.hidden = Boolean(category && category !== card.dataset.category);
+  });
+  results.replaceChildren(chooser, grid);
   if (!items.length) {
     const empty = el("div", "paper no-records");
     if (query || kind) {
@@ -173,6 +179,8 @@ function renderResources() {
     const card = el("article", "paper entry resource");
     const isDoc = item.type === "常用文档";
     const category = el("span", isDoc ? "resource-type doc" : "resource-type", item.type);
+    card.dataset.category = item.category || "";
+    if (item.category) category.append(" · " + item.category);
     category.prepend(icon(isDoc ? "document" : "globe"));
     card.append(category, el("h2", "", item.title));
     if (/^https?:\/\//i.test(item.url)) {
@@ -203,6 +211,7 @@ function renderResources() {
     addAttachments(card, item.files);
     const actions = el("div", "entry-actions");
     actions.append(el("small", "", item.day + " 更新"));
+    recordActions(actions, item);
     actions.append(button("编辑", () => editResource(item)), button("移除", async () => {
       if (!await ask("移除常用资源？", "将移除「" + item.title + "」和其中的附件。", "确认移除", true)) return;
       try {

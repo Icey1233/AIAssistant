@@ -98,7 +98,7 @@ function parseCSV(text) {
   return rows;
 }
 
-function measurement(row, labels, line) {
+function measurement(row, labels, line, original) {
   const [time, version, device, platform, scene, note, ...values] = row;
   const prefix = "第 " + line + " 行：";
   if (row.length !== columns.length + labels.length) throw new Error(prefix + "列数与表头不一致。");
@@ -119,7 +119,7 @@ function measurement(row, labels, line) {
     metrics[label] = number;
   }
   if (!Object.keys(metrics).length) throw new Error(prefix + "至少填写一项实测值。");
-  return { ...perfEntry("sample"), id: crypto.randomUUID(), time: date.length === 16 ? date + ":00" : date,
+  return { ...(original || perfEntry("sample")), updated: Date.now(), id: original?.id || crypto.randomUUID(), time: date.length === 16 ? date + ":00" : date,
     day: date.slice(0, 10), version, device, platform, scene, note, metrics };
 }
 
@@ -128,14 +128,16 @@ function sampleKey(item) {
     item.platform, item.scene, item.note, Object.entries(item.metrics).sort(([a], [b]) => a.localeCompare(b))]);
 }
 
-function sampleTable(items, labels) {
+function sampleTable(items, labels, editable = false) {
   const scroll = el("div", "scroll-table");
   const table = el("table");
   const head = table.createTHead().insertRow();
   for (const name of [...columns.slice(0, 5), ...labels, "备注"]) head.append(el("th", "", name));
+  if (editable) head.prepend(el("th", "", "项目 / 更正"));
   const body = table.createTBody();
   for (const item of items) {
     const row = body.insertRow();
+    if (editable) row.insertCell().append(button(projectLabel(item) + " · 详情", () => preview(item), "link-button"));
     for (const value of [item.time, item.version, item.device, item.platform, item.scene, ...labels.map((key) => item.metrics[key]), item.note]) {
       row.append(el("td", "", value === "" || value == null ? "—" : String(value)));
     }
@@ -215,7 +217,8 @@ function renderPerformance() {
     button("导入 CSV", () => input.click()));
   panel.append(h, tags, el("p", "", "每行一次测试，时间与版本必填。指标只填数值，缺测留空。"), actions, input, note);
   const query = $("#record-search").value.trim().toLowerCase();
-  const rows = records.filter((r) => r.kind === "sample" && r.projectId === projectSelect.value && r.group === scope.value)
+  const ids = detailProject ? detailIds() : new Set([projectSelect.value]);
+  const rows = records.filter((r) => r.kind === "sample" && ids.has(r.projectId) && r.group === scope.value)
     .filter((r) => (!$("#from").value || r.day >= $("#from").value) && (!$("#to").value || r.day <= $("#to").value))
     .filter((r) => [r.version, r.device, r.scene, r.platform, r.note].join(" ").toLowerCase().includes(query))
     .sort((a, b) => b.time.localeCompare(a.time));
@@ -223,8 +226,90 @@ function renderPerformance() {
   history.append(el("h2", "", "测试记录 · " + rows.length));
   if (rows.length) {
     const metrics = [...new Set(rows.flatMap((r) => Object.keys(r.metrics)))];
-    history.append(sampleTable(rows, metrics));
+    history.append(performanceAnalysis(rows, metrics), sampleTable(rows, metrics, true));
   } else history.append(el("p", "", "暂无匹配的测试记录。导入后可按日期、版本、设备和场景查找。"));
   host.append(panel, history);
   if (detailProject) $("#sample-count").textContent = rows.length;
+}
+
+function correctSample(item) {
+  const labels = Object.keys(item.metrics);
+  const names = ["time", "version", "device", "platform", "scene", "note"];
+  beginDialog("更正测量数据", "保存", async (data) => {
+    const values = [...names.map((key) => data[key]), ...labels.map((_, i) => data["m" + i])];
+    const fixed = { ...measurement(values, labels, 1, item), tags: data.tags };
+    if (records.some((r) => r.kind === "sample" && r.id !== item.id && sampleKey(r) === sampleKey(fixed))) {
+      throw new Error("已存在相同的测试记录。");
+    }
+    await persist([fixed]);
+    refreshView();
+  });
+  names.forEach((key, i) => field(key, columns[i], "text", item[key], i < 2));
+  labels.forEach((label, i) => { field("m" + i, label, "number", item.metrics[label]).step = "any"; });
+  tagField(item);
+  recordDialog.showModal();
+}
+
+function performanceAnalysis(rows, labels) {
+  const tools = el("div", "row-tools");
+  const chart = el("div", "stack");
+  const panel = box("版本趋势 · 同条件均值", tools, chart);
+  const groups = new Map();
+  for (const row of rows) {
+    const key = JSON.stringify([row.projectId, row.platform, row.device, row.scene]);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  const choices = [...groups.entries()].map(([key, [r]]) =>
+    [key, [projectLabel(r), r.platform, r.device, r.scene].map((s) => s || "未填").join(" / ")]);
+  const group = selectBox("测试条件", choices, "", updateMetrics);
+  const metric = selectBox("对比指标", labels, "", () => {
+    direction.value = metric.value.includes("FPS") ? "up" : "down";
+    draw();
+  });
+  const direction = selectBox("指标方向", [["down", "越低越好"], ["up", "越高越好"]], "down", draw);
+  const baseline = selectBox("对比基准", [], "", draw);
+  const threshold = el("input");
+  threshold.type = "number";
+  threshold.min = 0;
+  threshold.value = 10;
+  threshold.setAttribute("aria-label", "退化阈值百分比");
+  threshold.oninput = draw;
+  tools.append(group, metric, baseline, direction, el("small", "", "退化提醒 (%)"), threshold);
+  function updateMetrics() {
+    options(metric, [...new Set(groups.get(group.value).flatMap((r) => Object.keys(r.metrics)))], metric.value);
+    direction.value = metric.value.includes("FPS") ? "up" : "down";
+    draw();
+  }
+  function draw() {
+    const key = metric.value;
+    const byVersion = new Map();
+    for (const r of [...groups.get(group.value)].reverse()) {
+      if (!Number.isFinite(r.metrics[key])) continue;
+      if (!byVersion.has(r.version)) byVersion.set(r.version, []);
+      byVersion.get(r.version).push(r.metrics[key]);
+    }
+    const points = [...byVersion.entries()].map(([version, values]) =>
+      ({ version, value: values.reduce((sum, v) => sum + v, 0) / values.length, count: values.length }));
+    options(baseline, [["", "与上一版本比较"], ...points.map((p) => [p.version, "对比 " + p.version])], baseline.value);
+    const maximum = Math.max(...points.map((p) => Math.abs(p.value)), 1);
+    const lines = [group.selectedOptions[0].textContent, key + " · " + direction.selectedOptions[0].textContent, baseline.selectedOptions[0].textContent];
+    chart.replaceChildren();
+    for (const [i, point] of points.entries()) {
+      const previous = baseline.value ? points.find((p) => p.version === baseline.value)?.value : points[i - 1]?.value;
+      const delta = previous ? (point.value - previous) * 100 / Math.abs(previous) : null;
+      const bad = delta !== null && (direction.value === "up" ? -delta : delta) >= Math.max(0, Number(threshold.value)) && delta !== 0;
+      const bar = el("progress");
+      bar.max = maximum;
+      bar.value = Math.abs(point.value);
+      const label = point.version + " · " + Number(point.value.toFixed(3)) + "（" + point.count + " 次）" +
+        (delta === null ? "" : "　" + (delta > 0 ? "+" : "") + delta.toFixed(1) + "%") + (bad ? "　⚠ 性能退化" : "");
+      lines.push(label);
+      chart.append(el("small", bad ? "overdue" : "", label), bar);
+    }
+    chart.append(button("导出性能报告", () => downloadFile(new Blob([lines.join("\n")], { type: "text/plain" }),
+      "性能对比-" + today + ".txt"), "link-button"));
+  }
+  updateMetrics();
+  return panel;
 }
