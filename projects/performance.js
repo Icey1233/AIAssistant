@@ -64,7 +64,7 @@ function downloadTemplate(labels) {
   const header = csvLine([...columns, ...labels]);
   const file = new Blob(["\ufeff", header, "\r\n"], { type: "text/csv;charset=utf-8" });
   const link = el("a");
-  link.download = projectSelect.selectedOptions[0].textContent + "-性能模板.csv";
+  link.download = projectSelect.selectedOptions[0].textContent.replaceAll(" / ", "-") + "-性能模板.csv";
   link.href = URL.createObjectURL(file);
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
@@ -184,17 +184,18 @@ async function previewCSV(file, labels, note) {
 }
 
 function renderPerformance() {
-  results.replaceChildren();
+  const host = detailProject ? $("#detail-performance") : results;
+  host.replaceChildren();
   if (!projectSelect.value) {
     const card = el("div", "paper no-records");
     card.append(el("h2", "", "先选择或新建一个项目"), button("新建项目", createProjectHere, "primary"));
-    results.append(card);
+    host.append(card);
     return;
   }
   const labels = metricsForProject()?.labels || presets.slice(0, 5);
   const panel = el("section", "paper performance");
   const h = el("div", "dialog-heading");
-  h.append(el("h2", "", projectSelect.selectedOptions[0].textContent), button("选择指标", chooseMetrics, "link-button"));
+  h.append(el("h2", "", detailProject ? "性能数据" : projectSelect.selectedOptions[0].textContent), button("选择指标", chooseMetrics, "link-button"));
   const tags = el("div", "metrics");
   for (const label of labels) tags.append(el("span", "", label));
   const actions = el("div", "report-buttons");
@@ -224,5 +225,6 @@ function renderPerformance() {
     const metrics = [...new Set(rows.flatMap((r) => Object.keys(r.metrics)))];
     history.append(sampleTable(rows, metrics));
   } else history.append(el("p", "", "暂无匹配的测试记录。导入后可按日期、版本、设备和场景查找。"));
-  results.append(panel, history);
+  host.append(panel, history);
+  if (detailProject) $("#sample-count").textContent = rows.length;
 }

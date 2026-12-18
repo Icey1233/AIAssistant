@@ -3,6 +3,10 @@
 const $ = (selector) => document.querySelector(selector);
 const all = (selector) => [...document.querySelectorAll(selector)];
 const icons = {
+  game: '<path d="M8 6h8c3 0 4 2 5 8s-2 7-5 3l-1-1H9l-1 1c-3 4-6 3-5-3s2-8 5-8Z"/><path d="M7 11h4m-2-2v4m6-1h.1M17 10h.1"/>',
+  code: '<path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-14-4 18"/>',
+  chart: '<path d="M3 3v18h18M8 16v-5m5 5V5m5 11V9"/>',
+  folder: '<path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
   globe: '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
   document: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8l-5-5Zm0 0v5h5M9 12h6m-6 4h4"/>',
   archive: '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>',
@@ -69,6 +73,36 @@ let group = "all";
 let view = "list";
 let editing = null;
 let projects = [];
+const symbols = { box: "方块", game: "游戏", code: "开发", globe: "网站", chart: "数据", spark: "灵感", folder: "文件夹" };
+const collapsed = new Set();
+
+function ancestors(project, list = projects) {
+  const path = [];
+  while (project.parentId) {
+    const parent = list.find((p) => p.id === project.parentId);
+    if (!parent || parent.group !== project.group || path.length >= 2) {
+      throw new Error("请检查上级项目。项目限三级，归属需一致，不能循环关联。");
+    }
+    path.unshift(parent);
+    project = parent;
+  }
+  return path;
+}
+
+function projectPath(p) {
+  return [...ancestors(p), p].map((item) => item.title).join(" / ");
+}
+
+function projectSymbol(p) {
+  const name = p.symbol || (p.group === "company" ? "box" : "spark");
+  if (Object.hasOwn(symbols, name)) return icon(name);
+  const wrapper = el("i", "uploaded");
+  const image = el("img");
+  image.alt = "";
+  image.src = name;
+  wrapper.append(image);
+  return wrapper;
+}
 
 function examples() {
   const data = [
@@ -79,10 +113,14 @@ function examples() {
     ["新手引导评审", "company", "planned", 4, 14, 0, "准备评审用的录屏"],
     ["手柄输入测试", "personal", "done", -12, -4, 100, ""],
   ];
-  return data.map(([title, group, status, start, end, progress, step], index) => ({
+  const examples = data.map(([title, group, status, start, end, progress, step], index) => ({
     id: String(index), title, group, status, start: addDays(today, start), end: addDays(today, end),
     progress, step, notes: "", updated: Date.now(),
   }));
+  Object.assign(examples[0], { symbol: "game", description: "小游戏首屏与新手体验优化" });
+  Object.assign(examples[2], { parentId: "0", symbol: "folder" });
+  Object.assign(examples[4], { parentId: "2", symbol: "code" });
+  return examples;
 }
 
 function validate(data) {
@@ -91,6 +129,10 @@ function validate(data) {
   for (const p of data) {
     const valid = p && typeof p.id === "string" && p.id && !ids.has(p.id)
       && typeof p.title === "string" && p.title.trim() && p.title.length <= 80
+      && (p.description === undefined || (typeof p.description === "string" && p.description.length <= 160))
+      && (p.parentId === undefined || typeof p.parentId === "string")
+      && (p.symbol === undefined || (typeof p.symbol === "string" && (Object.hasOwn(symbols, p.symbol)
+        || (p.symbol.length <= 50000 && /^data:image\/(webp|png);base64,[A-Za-z0-9+/]+=*$/.test(p.symbol)))))
       && typeof p.group === "string" && Object.hasOwn(groups, p.group)
       && typeof p.status === "string" && Object.hasOwn(statuses, p.status)
       && validDay(p.start) && (p.end === "" || (validDay(p.end) && p.end >= p.start))
@@ -104,6 +146,7 @@ function validate(data) {
     if (!valid) throw new Error("项目资料不完整或格式不正确");
     ids.add(p.id);
   }
+  for (const project of data) ancestors(project, data);
   return data;
 }
 
@@ -181,19 +224,20 @@ function compare(a, b) {
 function projectButton(p, className) {
   const button = el("button", className + " " + p.group);
   button.type = "button";
-  button.addEventListener("click", () => edit(p));
+  button.addEventListener("click", () => { location.hash = projectHash(p); });
   const label = el("span", "project");
   const copy = el("span", "copy");
   copy.append(el("strong", "", p.title));
+  if (p.description && view === "list") copy.append(el("small", "description", p.description));
   const subtitle = view === "timeline" ? groups[p.group] + " · " + statuses[p.status] : p.step;
   if (subtitle) {
     const text = el("small", "", subtitle);
     if (view === "timeline") text.append(el("span", "compact-progress", " · " + p.progress + "%"));
     copy.append(text);
   }
-  label.append(icon(p.group === "company" ? "box" : "spark"), copy);
+  label.append(projectSymbol(p), copy);
   button.append(label);
-  button.title = p.title + " · " + p.start + " 至 " + (p.end || "待定") + " · " + p.progress + "%";
+  button.title = [p.title, p.description, p.start + " 至 " + (p.end || "待定"), p.progress + "%"].filter(Boolean).join(" · ");
   return button;
 }
 
@@ -221,10 +265,48 @@ function listRow(p) {
 
 function renderList(items) {
   const head = el("div", "row table-head");
-  for (const label of ["项目 / 下一步", "归属", "状态", "开始日期", "截止日期", "进度"]) {
+  for (const label of ["项目 / 描述 / 下一步", "归属", "状态", "开始日期", "截止日期", "进度"]) {
     head.append(el("span", "", label));
   }
-  $("#results").replaceChildren(head, ...items.map(listRow));
+  const tree = new Map();
+  const visible = new Set(items);
+  for (const item of items) {
+    for (const parent of ancestors(item)) visible.add(parent);
+  }
+  for (const item of [...visible].sort(compare)) {
+    const parent = item.parentId || "";
+    if (!tree.has(parent)) tree.set(parent, []);
+    tree.get(parent).push(item);
+  }
+  const host = $("#results");
+  host.replaceChildren(head);
+  let toggleCount = 0;
+  function appendChildren(parent, depth) {
+    for (const item of tree.get(parent) || []) {
+      const branch = el("div", "branch");
+      branch.style.setProperty("--depth", depth);
+      const children = tree.get(item.id);
+      const open = !collapsed.has(item.id);
+      if (children) {
+        const toggle = el("button", "tree-toggle");
+        toggle.append(icon("right"));
+        toggle.setAttribute("aria-expanded", String(open));
+        toggle.setAttribute("aria-label", (open ? "收起" : "展开") + item.title);
+        toggle.onclick = () => {
+          if (open) collapsed.add(item.id);
+          else collapsed.delete(item.id);
+          renderList(items);
+          host.querySelectorAll(".tree-toggle")[index].focus({ preventScroll: true });
+        };
+        const index = toggleCount++;
+        branch.append(toggle);
+      }
+      branch.append(listRow(item));
+      host.append(branch);
+      if (children && open) appendChildren(item.id, depth + 1);
+    }
+  }
+  appendChildren("", 0);
 }
 
 function scheduledEnd(project) {
@@ -281,7 +363,7 @@ function render() {
   const scoped = projects.filter((p) => group === "all" || group === p.group);
   const query = search.value.toLowerCase().trim();
   let items = scoped.filter((p) => matches(p, filter.value)
-    && (p.title + " " + p.step).toLowerCase().includes(query)).sort(compare);
+    && [p.title, p.description, p.step].join(" ").toLowerCase().includes(query)).sort(compare);
 
   $(".today").textContent = new Intl.DateTimeFormat("zh-CN", {
     year: "numeric", month: "long", day: "numeric", weekday: "long", timeZone: "UTC",
@@ -333,22 +415,83 @@ function updateProgress() {
   form.querySelector("output").textContent = fields.progress.value + "%";
 }
 
-function edit(project = null) {
+function parentOptions(selected) {
+  const children = new Set(projects.filter((p) => editing && p.parentId === editing.id).map((p) => p.id));
+  let height = children.size ? 1 : 0;
+  if (children.size && projects.some((p) => children.has(p.parentId))) height = 2;
+  fields.parentId.replaceChildren(new Option("无上级（顶级项目）", ""));
+  for (const p of projects) {
+    if (p.group !== fields.group.value || p.id === editing?.id) continue;
+    const path = ancestors(p);
+    if (path.length + height >= 2 || path.includes(editing)) continue;
+    fields.parentId.add(new Option(projectPath(p), p.id));
+  }
+  fields.parentId.value = selected || "";
+}
+
+function selectSymbol(value) {
+  fields.symbol.value = value;
+  const choices = $("#icon-options");
+  choices.replaceChildren();
+  for (const [name, label] of Object.entries(symbols)) {
+    const control = button("", () => selectSymbol(name));
+    control.title = label;
+    control.setAttribute("aria-label", label);
+    control.setAttribute("aria-pressed", String(name === value));
+    control.append(icon(name));
+    choices.append(control);
+  }
+  if (!Object.hasOwn(symbols, value)) choices.append(projectSymbol({ symbol: value }));
+}
+
+$("#upload-icon").onclick = () => $("#icon-file").click();
+$("#icon-file").onchange = async (event) => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file) return;
+  const error = form.querySelector('[role="alert"]');
+  const saveButton = form.querySelector('[type="submit"]');
+  const target = $("#icon-options").firstChild;
+  saveButton.disabled = $("#upload-icon").disabled = true;
+  try {
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) throw new Error();
+    const image = await createImageBitmap(file);
+    const canvas = el("canvas");
+    canvas.width = canvas.height = 80;
+    const size = Math.min(image.width, image.height);
+    canvas.getContext("2d").drawImage(image, (image.width - size) / 2, (image.height - size) / 2, size, size, 0, 0, 80, 80);
+    image.close();
+    if (target.isConnected) {
+      selectSymbol(canvas.toDataURL("image/webp", 0.88));
+      message(error);
+    }
+  } catch {
+    if (target.isConnected) message(error, "无法读取图标，请选择 PNG、JPEG 或 WebP 图片。");
+  } finally {
+    saveButton.disabled = $("#upload-icon").disabled = false;
+  }
+};
+
+fields.group.onchange = () => parentOptions("");
+
+function edit(project = null, parent = null) {
   editing = project;
   form.reset();
   message(form.querySelector('[role="alert"]'));
-  $("#editor-title").textContent = project ? "编辑项目" : "新建项目";
+  $("#editor-title").textContent = project ? "编辑项目" : parent ? "新建子项目" : "新建项目";
   $("#delete").hidden = !project;
-  $("#project-links").hidden = !project;
   $("#pinned").hidden = true;
   if (project) showProjectRules(project);
   const values = project ?? {
-    title: "", group: group === "all" ? "company" : group, status: "planned",
+    title: "", group: parent?.group || (group === "all" ? "company" : group), status: "planned",
     start: today, end: "", progress: 0, step: "", notes: "",
   };
   for (const key of ["title", "group", "status", "start", "end", "progress", "step", "notes"]) {
     fields[key].value = values[key];
   }
+  fields.description.value = values.description || "";
+  parentOptions(parent?.id || values.parentId);
+  selectSymbol(values.symbol || (values.group === "company" ? "box" : "spark"));
   fields.title.setCustomValidity("");
   fields.end.min = fields.start.value;
   updateProgress();
@@ -382,6 +525,7 @@ form.onsubmit = async (event) => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(form));
   data.title = data.title.trim();
+  data.description = data.description.trim();
   if (!data.title) {
     fields.title.setCustomValidity("请填写项目名称");
     fields.title.reportValidity();
@@ -397,10 +541,14 @@ form.onsubmit = async (event) => {
   data.updated = Math.max(Date.now(), (original?.updated ?? 0) + 1);
   const saved = await save((items) => {
     checkRevision(items, original);
+    if (original && original.group !== data.group && items.some((p) => p.parentId === original.id)) {
+      throw new Error("请先将子项目移到同一归属的其他上级或顶级，再更改归属。");
+    }
     return [...items.filter((p) => p.id !== data.id), data];
   }, form.querySelector('[role="alert"]'));
   if (!saved) return;
   editor.close();
+  for (const parent of ancestors(data)) collapsed.delete(parent.id);
   if (group !== "all") group = data.group;
   if (!matches(data, filter.value)) filter.value = "all";
   search.value = "";
@@ -409,6 +557,10 @@ form.onsubmit = async (event) => {
     month = monthStart(data.start);
   }
   render();
+  if (detailProject) {
+    if (original) showSection();
+    else location.hash = projectHash(data);
+  }
 };
 
 function ask(title, description, action, destructive = false) {
@@ -426,12 +578,18 @@ function ask(title, description, action, destructive = false) {
 
 $("#delete").onclick = async () => {
   const original = editing;
-  if (!await ask("删除项目？", "将删除「" + original.title + "」及其项目备注。已有日志、反馈和档案仍可按原项目名查找。", "确认删除", true)) return;
+  const children = projects.filter((p) => p.parentId === original.id);
+  const note = children.length ? "直属子项目将提升一级。" : "";
+  if (!await ask("删除项目？", "将删除「" + original.title + "」及其项目备注。" + note + "已有日志、反馈和档案仍可按原项目名查找。", "确认删除", true)) return;
   const removed = await save((items) => {
     checkRevision(items, original);
-    return items.filter((p) => p.id !== original.id);
+    return items.filter((p) => p.id !== original.id).map((p) => p.parentId === original.id
+      ? { ...p, parentId: original.parentId || "", updated: Math.max(Date.now(), p.updated + 1) } : p);
   }, form.querySelector('[role="alert"]'));
-  if (removed) editor.close();
+  if (removed) {
+    editor.close();
+    location.hash = "overview";
+  }
 };
 for (const button of all("[data-close]")) {
   button.onclick = () => button.closest("dialog").close();
@@ -476,13 +634,7 @@ $("#file").onchange = async (event) => {
     return;
   }
   if (!await ask("导入备份？", "文件里有 " + incoming.length + " 个项目和 " + records.length + " 条相关记录。按最近保存时间合并。", "确认导入")) return;
-  try {
-    await mergeRecords(records);
-  } catch {
-    message(errorBox, "记录导入失败，请检查可用空间和文件内容。");
-    return;
-  }
-  const imported = await save((items) => {
+  function mergeProjects(items) {
     const merged = new Map(items.map((p) => [p.id, p]));
     for (const project of incoming) {
       if (!merged.has(project.id) || merged.get(project.id).updated < project.updated) {
@@ -490,7 +642,20 @@ $("#file").onchange = async (event) => {
       }
     }
     return [...merged.values()];
-  }, errorBox);
+  }
+  try {
+    validate(mergeProjects(readProjects()));
+  } catch (error) {
+    message(errorBox, "项目合并失败。" + error.message);
+    return;
+  }
+  try {
+    await mergeRecords(records);
+  } catch {
+    message(errorBox, "记录导入失败，请检查可用空间和文件内容。");
+    return;
+  }
+  const imported = await save(mergeProjects, errorBox);
   if (imported) {
     backups.close();
     reset();
@@ -518,7 +683,7 @@ for (const button of all("[data-group]")) {
 for (const button of all("[data-filter]")) {
   button.onclick = () => {
     filter.value = filter.value === button.dataset.filter ? "all" : button.dataset.filter;
-    render();
+    revealMatches();
   };
 }
 for (const button of all("[data-view]")) {
@@ -527,8 +692,12 @@ for (const button of all("[data-view]")) {
     render();
   };
 }
-search.oninput = render;
-filter.onchange = render;
+function revealMatches() {
+  if (search.value.trim() || filter.value !== "all") collapsed.clear();
+  render();
+}
+search.oninput = revealMatches;
+filter.onchange = revealMatches;
 $("#prev").onclick = () => { month = monthStart(addDays(month, -1)); render(); };
 $("#next").onclick = () => { month = monthStart(addDays(month, 31)); render(); };
 $("#current").onclick = () => { month = monthStart(today); render(); };
@@ -540,7 +709,10 @@ if (demo) {
   $("#storage-hint").hidden = true;
 } else {
   window.addEventListener("storage", (event) => {
-    if (event.key === storageKey || event.key === null) load();
+    if (event.key === storageKey || event.key === null) {
+      load();
+      if (detailProject) showSection();
+    }
   });
 }
 setInterval(() => {

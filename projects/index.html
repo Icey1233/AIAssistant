@@ -11,6 +11,7 @@
   <script src="./records.js" defer></script>
   <script src="./performance.js" defer></script>
   <script src="./resources.js" defer></script>
+  <script src="./details.js" defer></script>
 </head>
 <body>
   <header class="site">
@@ -65,7 +66,7 @@
           <button data-view="timeline" aria-pressed="false"><i data-icon="timeline"></i>时间轴</button>
         </div>
         <div class="query">
-          <label class="search"><i data-icon="search"></i><input id="search" type="search" placeholder="搜索项目" aria-label="搜索项目或下一步"></label>
+          <label class="search"><i data-icon="search"></i><input id="search" type="search" placeholder="搜索项目、描述或下一步" aria-label="搜索项目、描述或下一步"></label>
           <select id="filter" aria-label="筛选项目">
             <option value="all">全部状态</option>
             <option value="planned">未开始</option>
@@ -99,6 +100,7 @@
     </footer>
     </div>
     <section id="desk" hidden>
+      <div id="project-detail" hidden></div>
       <div class="heading">
         <div><h1 id="section-name"></h1><p id="section-hint"></p></div>
         <button id="add-entry" class="primary"></button>
@@ -152,22 +154,24 @@
         <h2 id="editor-title"></h2>
         <button type="button" data-close aria-label="关闭"><i data-icon="close"></i></button>
       </div>
-      <div id="project-links" hidden>
-        <button type="button" data-open="logs">写日志</button>
-        <button type="button" data-open="feedback">反馈记录</button>
-        <button type="button" data-open="archive">项目档案</button>
-        <button type="button" data-open="performance">性能数据</button>
-      </div>
       <div id="pinned" hidden></div>
       <div class="fields">
+        <div class="full icon-choices" role="group" aria-label="项目图标">
+          <input type="hidden" name="symbol">
+          <div id="icon-options"></div>
+          <button id="upload-icon" class="link-button" type="button">上传图标</button>
+          <input type="file" id="icon-file" accept="image/png,image/jpeg,image/webp" hidden>
+        </div>
         <label class="full">项目名称<input name="title" autofocus required maxlength="80" placeholder="例如：游戏首发版本"></label>
+        <label class="full">项目描述（选填）<input name="description" maxlength="160" placeholder="用一句话介绍项目"></label>
         <label>归属<select name="group"><option value="company">公司</option><option value="personal">个人</option></select></label>
         <label>状态<select name="status"><option value="planned">未开始</option><option value="active">进行中</option><option value="paused">已暂停</option><option value="done">已完成</option></select></label>
+        <label class="full">上级项目<select name="parentId"></select></label>
         <label>开始日期<input name="start" type="date" required min="0001-01-01" max="9999-12-31"></label>
         <label>截止日期（选填）<input name="end" type="date" max="9999-12-31"></label>
         <label class="full">进度 <output for="progress"></output><input id="progress" name="progress" type="range" min="0" max="100" step="1"></label>
         <label class="full">下一步（选填）<input name="step" maxlength="160" placeholder="下次打开项目时，先做什么？"></label>
-        <label class="full">备注（选填）<textarea name="notes" rows="3" maxlength="5000" placeholder="目标、里程碑、待确认的问题…"></textarea></label>
+        <label class="full">备注（选填）<textarea name="notes" rows="2" maxlength="5000" placeholder="目标、里程碑、待确认的问题…"></textarea></label>
       </div>
       <p role="alert" hidden></p>
       <div class="actions">

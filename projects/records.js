@@ -21,6 +21,7 @@ const ruleTypes = ["硬性约束", "打包流程", "其他约定"];
 const statusesForFeedback = ["待确认", "处理中", "已解决", "已搁置"];
 const sources = ["策划", "投放", "测试", "其他"];
 let section = "overview";
+let detailProject = null;
 let records = [];
 let focusedProject = "";
 let recordDatabase;
@@ -179,7 +180,7 @@ function options(select, values, selected) {
 }
 
 function availableProjects(includeOld = false) {
-  const list = projects.filter((p) => p.group === scope.value).map((p) => [p.id, p.title]);
+  const list = projects.filter((p) => p.group === scope.value).map((p) => [p.id, projectPath(p)]);
   if (includeOld) {
     for (const r of records) {
       if (r.group === scope.value && r.projectId && !list.some(([id]) => r.projectId === id)) {
@@ -207,15 +208,6 @@ function showProjectRules(project) {
   for (const rule of rules) pinned.append(el("div", "", "⚑ " + rule.title));
 }
 
-for (const link of all("[data-open]")) {
-  link.onclick = () => {
-    scope.value = editing.group;
-    focusedProject = editing.id;
-    editor.close();
-    location.hash = link.dataset.open;
-  };
-}
-
 function resetFilters() {
   for (const id of ["record-search", "from", "to", "source-filter", "state-filter", "kind-filter"]) {
     $("#" + id).value = "";
@@ -224,14 +216,35 @@ function resetFilters() {
 
 function showSection() {
   const next = location.hash.slice(1);
+  const previous = detailProject;
+  detailProject = location.hash.startsWith("#project/") ? projects.find((p) => projectHash(p) === location.hash) : null;
+  if (previous && !detailProject && !focusedProject && ["logs", "feedback", "archive", "performance"].includes(next)) {
+    focusedProject = previous.id;
+  }
   section = Object.hasOwn(sections, next) ? next : "overview";
   for (const link of all(".modules a")) {
     if (link.hash === "#" + section) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  $("#overview").hidden = section !== "overview";
-  desk.hidden = section === "overview";
-  if (desk.hidden) return;
+  $("#overview").hidden = section !== "overview" || Boolean(detailProject);
+  desk.hidden = section === "overview" && !detailProject;
+  $("#project-detail").hidden = !detailProject;
+  $("#desk > .heading").hidden = $(".record-filters").hidden = Boolean(detailProject);
+  if (previous) $("#project-detail").replaceChildren();
+  if (desk.hidden) {
+    focusedProject = "";
+    return;
+  }
+  $(".storage-note").textContent = demo ? "示例预览中的修改仅在本次预览有效。" : "资料和附件仅保存在当前浏览器，请定期导出数据备份。";
+  if (detailProject) {
+    results.hidden = $("#report-panel").hidden = true;
+    scope.value = detailProject.group;
+    resetFilters();
+    options(projectSelect, availableProjects(), detailProject.id);
+    renderProjectDetail();
+    if (previous?.id !== detailProject.id) window.scrollTo(0, 0);
+    return;
+  }
   const [title, hint, action] = sections[section];
   $("#section-name").textContent = title;
   $("#section-hint").textContent = hint;
@@ -250,7 +263,6 @@ function showSection() {
   $(".dates").hidden = report || resources;
   $("#record-search").placeholder = { feedback: "搜索原话、反馈人、版本或附件名", resources: "搜索名称、网址、账号或文档", performance: "搜索版本、设备或场景" }[section] || "搜索项目和内容";
   $("#record-search").setAttribute("aria-label", $("#record-search").placeholder);
-  $(".storage-note").textContent = demo ? "示例预览中的修改仅在本次预览有效。" : "资料和附件仅保存在当前浏览器，请定期导出数据备份。";
   resetFilters();
   const choices = availableProjects(true);
   options(projectSelect, perf ? choices : [["", "全部项目"], ...choices], focusedProject);
@@ -536,7 +548,7 @@ function openEntry(kind, original) {
   const headings = { logs: editingLog ? "编辑日志" : "写工作日志", feedback: "记录反馈", follow: "补充进展",
     archive: "新增档案", retire: "标记失效", document: "添加文档与附件" };
   beginDialog(headings[kind], follow ? "追加记录" : "保存", async (data) => {
-    const selectedId = data.projectId ?? original?.projectId ?? "";
+    const selectedId = detailProject?.id ?? data.projectId ?? original?.projectId ?? "";
     const project = projects.find((item) => item.id === selectedId);
     if (doc && !data.url && !pendingFiles.length) throw new Error("请填写文档链接或添加附件。");
     if (data.url && !/^https?:\/\//i.test(data.url)) throw new Error("文档链接需要使用 http 或 https。");
@@ -550,6 +562,12 @@ function openEntry(kind, original) {
     if (fromFeedback && !follow || editingLog && original.origin) entry.origin = editingLog ? original.origin : original.id;
     await persist([entry]);
     resetFilters();
+    if (detailProject) {
+      renderProjectDetail();
+      const target = follow ? original.id : entry.id;
+      document.getElementById("detail-" + target)?.scrollIntoView({ block: "center" });
+      return;
+    }
     if (kind === "archive" || doc || log) {
       if (section !== (log ? "logs" : "archive")) {
         focusedProject = selectedId;
@@ -567,7 +585,7 @@ function openEntry(kind, original) {
     if (original?.projectId && !items.some(([id]) => id === original.projectId)) items.push([original.projectId, original.projectName]);
     const chosen = original?.projectId ?? projectSelect.value;
     const project = field("projectId", "所属项目", items, chosen, !log, true);
-    if (fromFeedback) project.disabled = true;
+    if (fromFeedback || detailProject) project.disabled = true;
   }
   field("day", kind === "feedback" ? "收到日期" : "日期", "date", editingLog ? original.day : today, true, log || doc || kind === "retire");
   if (log) {
@@ -863,7 +881,7 @@ window.addEventListener("hashchange", async () => {
     history.replaceState(null, "", "#reports");
     return;
   }
-  if (section === "overview" && group !== "all" && !focusedProject) scope.value = group;
+  if (section === "overview" && !detailProject && group !== "all" && !focusedProject) scope.value = group;
   if (ready) showSection();
 });
 window.addEventListener("beforeunload", (event) => {
