@@ -203,8 +203,37 @@ input, select, textarea, .search {
   font-weight: 450;
 }
 .table-head { padding-block: 11px; background: #f8f9fc; color: var(--muted); font-size: 12px; font-weight: 550; }
-button.row:hover, .time-row:hover { background: #f9faff; color: var(--ink); }
-button.row:focus-visible, .time-row:focus-visible { outline-offset: -3px; }
+.branch .row:hover, .time-row:hover { background: #f9faff; color: var(--ink); }
+.open-project { min-width: 0; justify-content: start; text-align: left; }
+.open-project::after { content: ""; position: absolute; inset: 0; }
+.open-project:focus-visible, .time-row:focus-visible { outline-offset: -3px; }
+.status.editable, .date.editable { position: relative; }
+.status.editable::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  transform: translateY(-2px) rotate(45deg);
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+}
+.status.editable { align-items: center; gap: 5px; }
+.status.editable select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.status.editable:hover, .status.editable:focus-within { box-shadow: 0 0 0 1px currentColor; }
+.date.editable { min-width: 0; justify-items: start; }
+.date.editable input {
+  font: inherit;
+  position: relative;
+  padding: 5px 3px;
+  margin-inline: -4px;
+  border-color: transparent;
+  background: transparent;
+  width: min(100%, 126px);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.date.editable input:hover, .date.editable input:focus { background: white; border-color: #c9ceee; }
+.date.editable input::-webkit-calendar-picker-indicator { margin: 0; padding: 0; opacity: .55; cursor: pointer; }
+.date.editable input::-webkit-datetime-edit { padding: 0; }
 .project { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .project .copy { display: grid; gap: 3px; min-width: 0; }
 .project strong { font-size: 14px; font-weight: 650; }
@@ -389,13 +418,15 @@ dialog p { margin-top: 15px; line-height: 1.8; overflow-wrap: anywhere; }
   .search, .search input { width: 100%; }
   .query select { flex: none; }
   .table-head { display: none; }
-  button.row {
+  .branch .row {
     grid-template-columns: minmax(0, 1fr) auto auto;
     grid-template-areas: "name name status" "group start end" "progress progress progress";
     gap: 14px 10px;
     padding: 17px 16px;
   }
-  .row .project { grid-area: name; gap: 10px; }
+  .open-project { grid-area: name; }
+  .row .project { gap: 10px; }
+  .branch .date input { width: 107px; }
   .row .project i { display: inline-flex; }
   .row .tag { grid-area: group; font-size: 12px; }
   .row .status { grid-area: status; justify-self: end; }
@@ -423,6 +454,7 @@ dialog p { margin-top: 15px; line-height: 1.8; overflow-wrap: anywhere; }
   .fields input, .fields select, .fields textarea { font-size: 16px; padding-inline: 8px; }
 }
 @media (max-width: 390px) {
+  .branch .date input { width: 94px; }
   .groups { justify-content: space-between; gap: 4px; }
   .row .tag i { display: none; }
   .row .date { font-size: 11px; }
@@ -455,20 +487,20 @@ dialog p { margin-top: 15px; line-height: 1.8; overflow-wrap: anywhere; }
 .tree-toggle:hover { background: var(--pale); }
 .tree-toggle[aria-expanded=true] svg { transform: rotate(90deg); }
 .uploaded img { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
-.icon-choices, #icon-options { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-#icon-options button, #icon-options .uploaded {
+.icon-choices, .icon-options { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.icon-options button, .icon-options .uploaded {
   width: 34px;
   height: 34px;
   border-radius: 9px;
   color: #69748a;
   background: #f5f7fb;
 }
-#icon-options [aria-pressed=true], #icon-options .uploaded {
+.icon-options [aria-pressed=true], .icon-options .uploaded {
   box-shadow: 0 0 0 1.5px var(--blue);
   color: var(--blue);
   background: var(--pale);
 }
-#upload-icon { padding: 7px; font-size: 13px; color: var(--blue); }
+.upload-icon { padding: 7px; font-size: 13px; color: var(--blue); }
 #editor { padding-bottom: 0; scroll-padding-bottom: 86px; }
 #edit-form .actions {
   position: sticky;

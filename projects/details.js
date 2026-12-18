@@ -14,7 +14,7 @@ function projectSummary(project, path) {
   const card = el("section", "paper project-summary " + project.group);
   const heading = el("div", "detail-heading");
   const name = el("div", "detail-name");
-  name.append(el("h1", "", project.title), el("span", "status " + project.status, statuses[project.status]));
+  name.append(el("h1", "", project.title), statusCell(project));
   if (project.description) name.append(el("p", "", project.description));
   const actions = el("div", "detail-actions");
   actions.append(button("编辑项目", () => edit(project)));
@@ -23,16 +23,18 @@ function projectSummary(project, path) {
     createChild.prepend(icon("plus"));
     actions.append(createChild);
   }
-  const mark = el("span", "project");
+  const mark = button("", () => editAvatar(project), "project avatar");
+  mark.title = "更换项目头像";
+  mark.setAttribute("aria-label", mark.title);
   mark.append(projectSymbol(project));
   heading.append(mark, name, actions);
   const facts = el("div", "detail-facts");
   for (const [label, value] of [
-    ["归属", groups[project.group]], ["开始日期", project.start], ["截止日期", project.end || "待定"],
-    ["进度", project.progress + "%"],
+    ["归属", el("strong", "", groups[project.group])], ["开始日期", dateCell(project, "start")],
+    ["截止日期", dateCell(project, "end")], ["进度", el("strong", "", project.progress + "%")],
   ]) {
     const pair = el("div");
-    pair.append(el("small", "", label), el("strong", "", value));
+    pair.append(el("small", "", label), value);
     if (label === "进度") {
       const meter = el("progress");
       meter.setAttribute("aria-label", "项目进度");
@@ -103,6 +105,19 @@ function renderProjectDetail() {
     return total;
   }
 
+  const tasks = el("section", "detail-section");
+  const taskHeading = el("div", "detail-heading");
+  const addTask = button("新建待办", () => editTodo(), "link-button");
+  addTask.prepend(icon("plus"));
+  taskHeading.append(el("h2", "", "项目待办"), addTask);
+  const taskList = el("div", "entry-list");
+  taskList.id = "detail-todos";
+  const taskFilters = el("div", "todo-filters");
+  taskFilters.id = "detail-todo-filters";
+  bindDetailTodoFilters(taskFilters);
+  tasks.append(taskHeading, taskFilters, taskList);
+  addSection("待办", tasks, 0).id = "todo-count";
+  renderTodos();
   for (const kind of ["logs", "feedback", "archive"]) {
     const entries = related.filter((r) => r.kind === kind);
     const panel = el("section", "detail-section");

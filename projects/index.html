@@ -12,6 +12,8 @@
   <script src="./performance.js" defer></script>
   <script src="./resources.js" defer></script>
   <script src="./details.js" defer></script>
+  <script src="./contacts.js" defer></script>
+  <script src="./todos.js" defer></script>
 </head>
 <body>
   <header class="site">
@@ -33,12 +35,14 @@
     <p id="notice" role="alert" hidden></p>
     <div class="modules" aria-label="项目工作区">
       <a href="#overview">项目概览</a>
+      <a href="#todos">待办</a>
       <a href="#logs">工作日志</a>
       <a href="#feedback">反馈记录</a>
       <a href="#archive">项目档案</a>
       <a href="#performance">性能数据</a>
       <a href="#reports">周报与月报</a>
       <a href="#resources">常用资源</a>
+      <a href="#contacts">通讯录</a>
     </div>
     <div id="overview">
     <div class="heading">
@@ -111,6 +115,7 @@
         <select id="kind-filter" aria-label="筛选类型"></select>
         <select id="source-filter" aria-label="反馈方"><option value="">全部来源</option><option>策划</option><option>投放</option><option>测试</option><option>其他</option></select>
         <select id="state-filter" aria-label="处理状态"><option value="">全部状态</option><option>待确认</option><option>处理中</option><option>已解决</option><option>已搁置</option></select>
+        <select id="priority-filter" aria-label="待办优先级"><option value="">全部优先级</option><option>高</option><option>中</option><option>低</option></select>
         <label class="search"><i data-icon="search"></i><input type="search" id="record-search" aria-label="搜索记录"></label>
         <div class="dates"><input id="from" type="date" aria-label="从哪天开始"><span>至</span><input id="to" type="date" aria-label="到哪天结束"></div>
         <button id="clear-filters">重置</button>
@@ -158,9 +163,9 @@
       <div class="fields">
         <div class="full icon-choices" role="group" aria-label="项目图标">
           <input type="hidden" name="symbol">
-          <div id="icon-options"></div>
-          <button id="upload-icon" class="link-button" type="button">上传图标</button>
-          <input type="file" id="icon-file" accept="image/png,image/jpeg,image/webp" hidden>
+          <div class="icon-options"></div>
+          <button class="upload-icon link-button" type="button">上传图标</button>
+          <input type="file" accept="image/png,image/jpeg,image/webp" hidden>
         </div>
         <label class="full">项目名称<input name="title" autofocus required maxlength="80" placeholder="例如：游戏首发版本"></label>
         <label class="full">项目描述（选填）<input name="description" maxlength="160" placeholder="用一句话介绍项目"></label>
@@ -186,7 +191,7 @@
       <h2 id="backup-title">数据备份</h2>
       <button type="button" data-close aria-label="关闭"><i data-icon="close"></i></button>
     </div>
-    <p>备份包含公司和个人的全部项目、工作记录、附件、报告、性能数据和常用资源。只有设置了解锁口令的密码会保持加密，其他密码和资料均可直接读取。导入时，同一条记录保留最近保存的版本。</p>
+    <p>备份包含公司和个人的全部项目、待办、工作记录、附件、报告、性能数据、常用资源和通讯录。只有设置了解锁口令的密码会保持加密，其他密码和资料均可直接读取。导入时，同一条记录保留最近保存的版本。</p>
     <input type="file" accept=".json,application/json" id="file" hidden>
     <p role="alert" hidden></p>
     <div class="actions">

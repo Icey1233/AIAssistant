@@ -241,3 +241,97 @@ td:first-child { font-weight: 550; }
   .detail-heading .project i { width: 42px; height: 42px; }
   .project-summary { padding: 16px; }
 }
+
+.avatar { position: relative; border-radius: 14px; }
+.avatar::after {
+  content: "更换";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  display: grid;
+  place-items: center;
+  background: #18203499;
+  color: white;
+  font-size: 12px;
+  opacity: 0;
+}
+.avatar:hover::after, .avatar:focus-visible::after { opacity: 1; }
+.avatar-preview { justify-content: center; background: #f6f7fc; padding: 18px; border-radius: 12px; }
+.avatar-preview i { width: 80px; height: 80px; border-radius: 18px; }
+.avatar-preview i svg { width: 36px; height: 36px; }
+#record-fields .icon-choices { justify-content: center; }
+.detail-facts .date input { font-weight: 600; font-size: 14px; color: var(--ink); margin-block: -5px; width: min(100%, 140px); }
+.contact {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px;
+}
+.contact-badge {
+  width: 46px;
+  height: 46px;
+  background: var(--pale);
+  color: var(--blue);
+  font-size: 19px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 600;
+}
+.contact-phone, .contact .entry-actions { grid-column: 1 / -1; display: flex; align-items: center; }
+.contact-phone { justify-content: space-between; background: #f6f7fb; border-radius: 8px; padding: 10px 12px; gap: 8px; font-size: 14px; }
+.contact-phone button { color: var(--blue); font-size: 13px; }
+.contact .entry-actions { margin-top: 0; justify-content: flex-end; }
+.contact .entry-actions button:last-child, .todo-card .entry-actions button:last-child { color: var(--muted); }
+.colleague-chips, .todo-name, .todo-links { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.colleague-chips { margin-top: -5px; }
+.colleague-chips small { color: var(--muted); font-size: 12px; }
+.colleague-chips .link-button { margin-left: auto; }
+.colleague-chip, .todo-links a { padding: 5px 10px; font-size: 12px; color: #4753be; background: var(--pale); border-radius: 7px; }
+.colleague-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.colleague-chip:hover, .todo-links a:hover { background: #dfe4ff; }
+.colleague-picker, .todo-projects { border: 1px solid var(--line); padding: 12px; border-radius: 10px; font-size: 13px; }
+#record-fields .colleague-picker input { margin: 0 0 6px; }
+.colleague-options, .todo-projects { max-height: 200px; overflow: auto; }
+.colleague-options button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 1fr 1fr 1.2fr;
+  align-items: center;
+  padding: 9px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  border-radius: 6px;
+}
+.colleague-options button:hover { background: #f4f6ff; }
+.colleague-options small { text-align: right; font-size: 12px; color: var(--muted); }
+.todo-projects .check-field { padding: 7px 0; font-weight: 450; overflow-wrap: anywhere; }
+.todo-projects strong { display: block; margin-bottom: 5px; }
+.todo-card { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 12px; align-items: start; padding-block: 18px; }
+.todo-card input { cursor: pointer; accent-color: var(--blue); width: 18px; height: 18px; margin: 3px 0; }
+.todo-card .entry-actions { margin: 0; }
+.todo-name strong { font-size: 15px; font-weight: 600; }
+.todo-links { margin-top: 10px; }
+.todo-links a { padding: 4px 9px; }
+.priority { padding: 3px 8px; font-size: 12px; border-radius: 6px; background: #e7f7f0; color: var(--green); }
+.priority[data-level=高] { background: #ffeef1; color: var(--red); }
+.priority[data-level=中] { background: #fff4df; color: var(--gold); }
+.completed .todo-name strong { color: var(--muted); text-decoration: line-through; }
+.completed .priority { background: #f0f2f7; color: var(--muted); }
+.todo-filters { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.todo-filters select { min-width: 132px; padding: 8px 10px; font-size: 13px; }
+@media (max-width: 590px) {
+  .todo-filters { justify-content: stretch; }
+  .todo-filters select { flex: 1; min-width: 0; }
+}
+@media (max-width: 940px) {
+  .modules { display: grid; grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-width: 590px) {
+  .todo-card { grid-template-columns: auto minmax(0,1fr); }
+  .todo-card .entry-actions { grid-column: 2; justify-content: flex-end; }
+  .detail-facts .date input { font-size: 12px; }
+  .colleague-options button { padding-inline: 3px; }
+}

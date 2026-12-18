@@ -9,12 +9,14 @@ const recordFields = $("#record-fields");
 const results = $("#records");
 const editorError = recordForm.querySelector('[role="alert"]');
 const sections = {
+  todos: ["待办", "按优先级排列，同一条待办可以关联多个项目。", "新建待办"],
   logs: ["工作日志", "每天记一件事，周报和月报就有了素材。", "写日志"],
   feedback: ["反馈记录", "保留最初的说法，在同一条记录下跟进处理进展。", "记录反馈"],
   archive: ["项目档案", "长期约束、打包步骤和项目约定。", "新增档案"],
   reports: ["周报与月报", "按项目整理工作成果，选择本次报告要用的素材。", ""],
   performance: ["性能数据", "按版本和测试时间保留每次测量结果。", ""],
   resources: ["常用资源", "收藏常用网址、登录账号和跨项目文档。", "添加资源"],
+  contacts: ["通讯录", "记录同事的岗位与电话，填写反馈时可以直接选择。", "添加同事"],
 };
 const feedbackTypes = ["问题", "需求", "变更"];
 const ruleTypes = ["硬性约束", "打包流程", "其他约定"];
@@ -118,7 +120,7 @@ function decodeRecords(items) {
   const ids = new Set();
   return items.map((entry) => {
     if (typeof entry.id !== "string" || !entry.id || ids.has(entry.id) ||
-        !["logs", "feedback", "follow", "archive", "retire", "report", "settings", "document", "metrics", "sample", "resource"].includes(entry.kind) ||
+        !["logs", "feedback", "follow", "archive", "retire", "report", "settings", "document", "metrics", "sample", "resource", "contact", "todo"].includes(entry.kind) ||
         !Object.hasOwn(groups, entry.group) || !Number.isSafeInteger(entry.updated) ||
         !validDay(entry.day) || !Array.isArray(entry.files)) throw new Error("记录格式错误");
     ids.add(entry.id);
@@ -126,6 +128,9 @@ function decodeRecords(items) {
       throw new Error("提交日无效");
     }
     if (entry.kind === "resource" && !entry.removed) validateResource(entry);
+    if (entry.kind === "todo" && !entry.removed) validateTodo(entry);
+    if (entry.kind === "contact" && !entry.removed && (typeof entry.name !== "string" || !entry.name.trim() ||
+        typeof entry.role !== "string" || typeof entry.phone !== "string")) throw new Error("同事资料格式错误");
     if (entry.kind === "metrics" && (!Array.isArray(entry.labels) || !Array.isArray(entry.custom) ||
         !entry.labels.length || ![...entry.labels, ...entry.custom].every((name) => typeof name === "string"))) {
       throw new Error("性能指标格式错误");
@@ -153,6 +158,11 @@ function sampleRecords() {
   });
   return [
     issue,
+    ...[["小林", "系统策划"], ["小周", "投放"], ["小陈", "测试"], ["小苏", "美术"]].map(([name, role]) => ({
+      id: crypto.randomUUID(), kind: "contact", group: "company", name, role, phone: "", day: today, updated: Date.now(),
+    })),
+    { id: crypto.randomUUID(), kind: "todo", group: "company", day: today, updated: Date.now(), title: "核对首屏加载资源",
+      priority: "高", text: "对比两台设备的冷启动时间", done: false, links: [projects[0], projects[2]].map(({ id, title }) => ({ id, title })) },
     seed("follow", projects[0], -1, { parent: issue.id, at: "14:10", state: "处理中", text: "已确认只在首次加载时显示，等美术补图标。" }),
     seed("feedback", projects[2], 0, { title: "广告试玩素材缺少竖屏版本", type: "问题", source: "投放", person: "小周", at: "09:30", text: "请补一份竖屏录屏并保留结算界面。", state: "待确认" }),
     seed("archive", projects[0], -9, { type: "硬性约束", title: "禁止升级 SDK", text: "发版期间锁定现有版本。升级前需和渠道负责人重新确认。", basis: "版本冻结会议" }),
@@ -254,30 +264,41 @@ function showSection() {
   const report = section === "reports";
   const perf = section === "performance";
   const resources = section === "resources";
+  const contacts = section === "contacts";
+  const todos = section === "todos";
+  scope.hidden = contacts || todos;
   $("#report-panel").hidden = !report;
   results.hidden = report;
   for (const node of all(".record-filters > :not(#scope)")) node.hidden = report;
   $("#source-filter").hidden = $("#state-filter").hidden = section !== "feedback";
-  $("#kind-filter").hidden = section === "logs" || report || perf;
-  $("#project-select").hidden = report || resources;
-  $(".dates").hidden = report || resources;
-  $("#record-search").placeholder = { feedback: "搜索原话、反馈人、版本或附件名", resources: "搜索名称、网址、账号或文档", performance: "搜索版本、设备或场景" }[section] || "搜索项目和内容";
+  $("#priority-filter").hidden = !todos;
+  $("#kind-filter").hidden = section === "logs" || report || perf || contacts;
+  $("#project-select").hidden = report || resources || contacts;
+  $(".dates").hidden = report || resources || contacts || todos;
+  $("#record-search").placeholder = {
+    feedback: "搜索原话、反馈人、版本或附件名", resources: "搜索名称、网址、账号或文档",
+    contacts: "搜索姓名、岗位或电话", performance: "搜索版本、设备或场景", todos: "搜索待办、备注或项目",
+  }[section] || "搜索项目和内容";
   $("#record-search").setAttribute("aria-label", $("#record-search").placeholder);
   resetFilters();
-  const choices = availableProjects(true);
+  const choices = todos ? todoProjectOptions() : availableProjects(true);
   options(projectSelect, perf ? choices : [["", "全部项目"], ...choices], focusedProject);
   focusedProject = "";
-  const kinds = resources ? ["网址与账号", "常用文档"] : section === "archive" ? ruleTypes : feedbackTypes;
-  options($("#kind-filter"), [["", "全部类型"], ...kinds], "");
+  const kinds = { resources: ["网址与账号", "常用文档"], archive: ruleTypes, todos: ["待完成", "已完成"] };
+  $("#kind-filter").setAttribute("aria-label", todos ? "待办状态" : "筛选类型");
+  options($("#kind-filter"), [["", todos ? "全部状态" : "全部类型"], ...(kinds[section] || feedbackTypes)], "");
   if (report) {
     if (!reportDirty) reportKey = "";
     renderReport();
   } else renderSectionContent();
+  if (todos) options($("#priority-filter"), ["", "高", "中", "低"], "");
 }
 
 function renderSectionContent() {
   if (section === "performance") renderPerformance();
   else if (section === "resources") renderResources();
+  else if (section === "contacts") renderContacts();
+  else if (section === "todos") renderTodos();
   else renderEntries();
 }
 
@@ -520,6 +541,7 @@ function beginDialog(title, action, submit) {
   message(editorError);
   $("#record-title").textContent = title;
   const saveButton = recordForm.querySelector('[type="submit"]');
+  saveButton.disabled = false;
   saveButton.textContent = action;
   recordForm.onsubmit = async (event) => {
     event.preventDefault();
@@ -610,8 +632,8 @@ function openEntry(kind, original) {
   } else {
     field("at", "时间", "time", new Date().toTimeString().slice(0, 5), true);
     if (kind === "feedback") {
-      field("source", "反馈方", sources);
-      field("person", "反馈人", "text", "", true);
+      const source = field("source", "反馈方", sources);
+      feedbackPerson(source);
       field("type", "类型", feedbackTypes);
       field("version", "涉及版本或渠道", "text");
       field("title", "标题", "text", "", true, true);
@@ -858,7 +880,12 @@ $("#schedule").onclick = () => {
   recordDialog.showModal();
 };
 
-$("#add-entry").onclick = () => section === "resources" ? editResource() : openEntry(section);
+$("#add-entry").onclick = () => {
+  if (section === "resources") editResource();
+  else if (section === "contacts") editContact();
+  else if (section === "todos") editTodo();
+  else openEntry(section);
+};
 $("#clear-filters").onclick = () => {
   resetFilters();
   if (section !== "performance") projectSelect.value = "";

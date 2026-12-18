@@ -241,15 +241,85 @@ function projectButton(p, className) {
   return button;
 }
 
+function statusProgress(status, progress) {
+  if (status === "done") return 100;
+  if (status === "planned" || progress === 100) return 0;
+  return progress;
+}
+
+function saveProject(original, data, errorBox) {
+  if (data.status === "done") {
+    const completed = original?.completedOn || today;
+    data.completedOn = completed < data.start ? data.start : completed;
+  } else delete data.completedOn;
+  data.updated = Math.max(Date.now(), (original?.updated ?? 0) + 1);
+  return save((items) => {
+    checkRevision(items, original);
+    if (original && original.group !== data.group && items.some((p) => p.parentId === original.id)) {
+      throw new Error("请先将子项目移到同一归属的其他上级或顶级，再更改归属。");
+    }
+    return [...items.filter((p) => p.id !== data.id), data];
+  }, errorBox);
+}
+
+function quickEdit(project, key, control, label) {
+  control.setAttribute("aria-label", project.title + " · " + label);
+  control.title = "修改" + label;
+  control.onchange = async () => {
+    const value = control.value;
+    if (value === project[key]) return;
+    if (!control.checkValidity()) {
+      control.value = project[key];
+      message($("#notice"), "请填写有效的开始日期，截止日期不能早于开始日期。");
+      return;
+    }
+    const next = { ...project, [key]: value };
+    if (key === "status") next.progress = statusProgress(value, project.progress);
+    control.disabled = true;
+    message($("#notice"));
+    if (await saveProject(project, next, $("#notice"))) {
+      if (detailProject?.id === project.id) showSection();
+    } else {
+      control.value = project[key];
+      control.disabled = false;
+    }
+  };
+}
+
+function dateCell(project, key, due = {}) {
+  const start = key === "start";
+  const cell = el("span", "date editable " + key + " " + (due.type || ""));
+  const input = el("input");
+  input.type = "date";
+  input.required = start;
+  input.value = project[key];
+  input.min = start ? "0001-01-01" : project.start;
+  input.max = start && project.end ? project.end : "9999-12-31";
+  quickEdit(project, key, input, start ? "开始日期" : "截止日期");
+  cell.append(input);
+  if (due.label) cell.append(el("small", "", due.label));
+  return cell;
+}
+
+function statusCell(p) {
+  const status = el("span", "status editable " + p.status, statuses[p.status]);
+  const select = el("select");
+  for (const [key, name] of Object.entries(statuses)) select.add(new Option(name, key));
+  select.value = p.status;
+  quickEdit(p, "status", select, "状态");
+  status.append(select);
+  return status;
+}
+
 function listRow(p) {
-  const row = projectButton(p, "row");
+  const row = el("div", "row " + p.group);
+  row.append(projectButton(p, "open-project"));
   const category = el("span", "tag", groups[p.group]);
   category.prepend(icon(p.group === "company" ? "office" : "person"));
   const due = deadline(p);
-  const start = el("span", "date start", p.start.replaceAll("-", "."));
-  const end = el("span", "date end " + (due.type || ""), p.end ? p.end.replaceAll("-", ".") : "—");
-  if (due.label) end.append(el("small", "", due.label));
-  const status = el("span", "status " + p.status, statuses[p.status]);
+  const start = dateCell(p, "start");
+  const end = dateCell(p, "end", due);
+  const status = statusCell(p);
   const progress = el("span", "progress", p.progress + "%");
   const track = el("span");
   const fill = el("i");
@@ -429,48 +499,85 @@ function parentOptions(selected) {
   fields.parentId.value = selected || "";
 }
 
-function selectSymbol(value) {
-  fields.symbol.value = value;
-  const choices = $("#icon-options");
-  choices.replaceChildren();
-  for (const [name, label] of Object.entries(symbols)) {
-    const control = button("", () => selectSymbol(name));
-    control.title = label;
-    control.setAttribute("aria-label", label);
-    control.setAttribute("aria-pressed", String(name === value));
-    control.append(icon(name));
-    choices.append(control);
-  }
-  if (!Object.hasOwn(symbols, value)) choices.append(projectSymbol({ symbol: value }));
+const iconTemplate = form.querySelector(".icon-choices").cloneNode(true);
+
+async function iconFromFile(file) {
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) throw new Error();
+  const image = await createImageBitmap(file);
+  const canvas = el("canvas");
+  canvas.width = canvas.height = 80;
+  const size = Math.min(image.width, image.height);
+  canvas.getContext("2d").drawImage(image, (image.width - size) / 2, (image.height - size) / 2, size, size, 0, 0, 80, 80);
+  image.close();
+  return canvas.toDataURL("image/webp", 0.88);
 }
 
-$("#upload-icon").onclick = () => $("#icon-file").click();
-$("#icon-file").onchange = async (event) => {
-  const file = event.target.files[0];
-  event.target.value = "";
-  if (!file) return;
-  const error = form.querySelector('[role="alert"]');
-  const saveButton = form.querySelector('[type="submit"]');
-  const target = $("#icon-options").firstChild;
-  saveButton.disabled = $("#upload-icon").disabled = true;
-  try {
-    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) throw new Error();
-    const image = await createImageBitmap(file);
-    const canvas = el("canvas");
-    canvas.width = canvas.height = 80;
-    const size = Math.min(image.width, image.height);
-    canvas.getContext("2d").drawImage(image, (image.width - size) / 2, (image.height - size) / 2, size, size, 0, 0, 80, 80);
-    image.close();
-    if (target.isConnected) {
-      selectSymbol(canvas.toDataURL("image/webp", 0.88));
-      message(error);
+function setupIconPicker(dialog, initial, preview) {
+  const picker = dialog.querySelector(".icon-choices");
+  const choices = picker.querySelector(".icon-options");
+  const fileInput = picker.querySelector('[type="file"]');
+  const upload = picker.querySelector(".upload-icon");
+  const error = dialog.querySelector('[role="alert"]');
+  const submit = dialog.querySelector('[type="submit"]');
+  let revision = 0;
+  function select(value) {
+    revision++;
+    submit.disabled = false;
+    picker.querySelector('[name="symbol"]').value = value;
+    message(error);
+    choices.replaceChildren();
+    for (const [name, label] of Object.entries(symbols)) {
+      const control = button("", () => select(name));
+      control.title = label;
+      control.setAttribute("aria-label", label);
+      control.setAttribute("aria-pressed", String(name === value));
+      control.append(icon(name));
+      choices.append(control);
     }
-  } catch {
-    if (target.isConnected) message(error, "无法读取图标，请选择 PNG、JPEG 或 WebP 图片。");
-  } finally {
-    saveButton.disabled = $("#upload-icon").disabled = false;
+    if (preview) preview.replaceChildren(projectSymbol({ symbol: value }));
+    else if (!Object.hasOwn(symbols, value)) choices.append(projectSymbol({ symbol: value }));
   }
-};
+  async function read(file) {
+    const request = ++revision;
+    submit.disabled = true;
+    try {
+      const value = await iconFromFile(file);
+      if (revision === request && dialog.onpaste === paste) select(value);
+    } catch {
+      if (revision === request && dialog.onpaste === paste) {
+        submit.disabled = false;
+        message(error, "无法读取图标，请使用 PNG、JPEG 或 WebP 图片。");
+      }
+    }
+  }
+  function paste(event) {
+    const file = [...event.clipboardData.files].find((item) => item.type.startsWith("image/"));
+    if (!file) return;
+    event.preventDefault();
+    read(file);
+  }
+  dialog.onpaste = paste;
+  upload.onclick = () => fileInput.click();
+  fileInput.onchange = () => {
+    const file = fileInput.files[0];
+    fileInput.value = "";
+    if (file) read(file);
+  };
+  select(initial);
+}
+
+function editAvatar(project) {
+  beginDialog("更换项目头像", "保存头像", async ({ symbol }) => {
+    const saved = await saveProject(project, { ...project, symbol }, editorError);
+    if (!saved) return false;
+    showSection();
+  });
+  const preview = el("div", "avatar-preview project full");
+  const picker = iconTemplate.cloneNode(true);
+  recordFields.append(preview, picker, el("p", "full", "可直接粘贴图片（⌘V / Ctrl+V），图片将居中裁成正方形。"));
+  setupIconPicker(recordDialog, project.symbol || (project.group === "company" ? "box" : "spark"), preview);
+  recordDialog.showModal();
+}
 
 fields.group.onchange = () => parentOptions("");
 
@@ -491,7 +598,7 @@ function edit(project = null, parent = null) {
   }
   fields.description.value = values.description || "";
   parentOptions(parent?.id || values.parentId);
-  selectSymbol(values.symbol || (values.group === "company" ? "box" : "spark"));
+  setupIconPicker(editor, values.symbol || (values.group === "company" ? "box" : "spark"));
   fields.title.setCustomValidity("");
   fields.end.min = fields.start.value;
   updateProgress();
@@ -501,9 +608,7 @@ function edit(project = null, parent = null) {
 fields.start.oninput = () => { fields.end.min = fields.start.value; };
 fields.title.oninput = () => fields.title.setCustomValidity("");
 fields.status.onchange = () => {
-  if (fields.status.value === "done") fields.progress.value = 100;
-  else if (fields.status.value === "planned") fields.progress.value = 0;
-  else if (fields.progress.value === "100") fields.progress.value = 0;
+  fields.progress.value = statusProgress(fields.status.value, Number(fields.progress.value));
   updateProgress();
 };
 fields.progress.oninput = () => {
@@ -533,19 +638,8 @@ form.onsubmit = async (event) => {
   }
   data.progress = Number(data.progress);
   const original = editing;
-  if (data.status === "done") {
-    const completed = original?.completedOn || today;
-    data.completedOn = completed < data.start ? data.start : completed;
-  }
   data.id = original?.id ?? crypto.randomUUID();
-  data.updated = Math.max(Date.now(), (original?.updated ?? 0) + 1);
-  const saved = await save((items) => {
-    checkRevision(items, original);
-    if (original && original.group !== data.group && items.some((p) => p.parentId === original.id)) {
-      throw new Error("请先将子项目移到同一归属的其他上级或顶级，再更改归属。");
-    }
-    return [...items.filter((p) => p.id !== data.id), data];
-  }, form.querySelector('[role="alert"]'));
+  const saved = await saveProject(original, data, form.querySelector('[role="alert"]'));
   if (!saved) return;
   editor.close();
   for (const parent of ancestors(data)) collapsed.delete(parent.id);
