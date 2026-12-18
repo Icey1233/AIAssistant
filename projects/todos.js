@@ -2,7 +2,22 @@
 
 const priorities = ["高", "中", "低"];
 
+function validCompletionUrl(value) {
+  if (typeof value !== "string" || !/^https?:\/\/\S+$/i.test(value)) return false;
+  try {
+    return Boolean(new URL(value).hostname);
+  } catch {
+    return false;
+  }
+}
+
 function validateTodo(item) {
+  const result = item.completion;
+  if (result != null && (typeof result.text !== "string" || !Array.isArray(result.urls) ||
+      !result.urls.every(validCompletionUrl) || !Number.isSafeInteger(result.updated) ||
+      !Number.isInteger(result.fileCount) || result.fileCount < 0 || result.fileCount > item.files.length)) {
+    throw new Error("待办完成情况格式错误");
+  }
   if (!priorities.includes(item.priority) || typeof item.title !== "string" || !item.title.trim() ||
       typeof item.text !== "string" || typeof item.done !== "boolean" || !Array.isArray(item.links) ||
       !item.links.every((link) => typeof link.id === "string" && link.id && typeof link.title === "string") ||
@@ -22,7 +37,77 @@ function todoState(item) {
   return item.done ? "已完成" : item.state || "未开始";
 }
 
+// Keep the original files first so backups, revisions and the file center use the same file list.
+function todoFiles(item) {
+  const files = item.files || [];
+  const split = files.length - (item.completion?.fileCount || 0);
+  return { original: files.slice(0, split), result: files.slice(split) };
+}
+
+function editCompletion(item, pasted = []) {
+  const files = todoFiles(item);
+  const prior = item.completion;
+  beginDialog("记录完成情况", "保存完成情况", async ({ text, urls, state }) => {
+    const links = [...new Set(urls.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))];
+    if (!links.every(validCompletionUrl)) throw new Error("请每行填写一个完整的 http 或 https 链接。");
+    const next = { ...item, state, files: [...files.original, ...pendingFiles] };
+    if (text.trim() || links.length || pendingFiles.length) {
+      next.completion = { text: text.trim(), urls: links, fileCount: pendingFiles.length, updated: Date.now() };
+    } else if (prior) {
+      delete next.completion;
+    } else if (state === todoState(item)) {
+      throw new Error("请填写说明、添加链接或上传附件。");
+    }
+    const fromDrawer = drawer.open;
+    await saveTodo(next, item);
+    refreshView();
+    if (fromDrawer) {
+      preview(records.find((record) => record.id === item.id));
+      $("#drawer .todo-completion").scrollIntoView({ block: "nearest" });
+    }
+  });
+  recordFields.append(el("strong", "full completion-title", item.title));
+  const text = field("text", "处理结果", "textarea", prior?.text, false, true);
+  text.placeholder = "做了什么、验证结果、还需要跟进什么…";
+  text.rows = 4;
+  const urls = field("urls", "相关链接（每行一个）", "textarea", prior?.urls.join("\n"), false, true);
+  urls.rows = 2;
+  urls.placeholder = "https://";
+  field("state", "待办状态", todoStates.slice(1), todoState(item), false, true);
+  attachments([...files.result, ...pasted], { hint: "拖入附件，或直接粘贴截图", thumbnails: true });
+  text.oninput = urls.oninput = () => message(editorError);
+  recordDialog.showModal();
+  text.focus();
+}
+
+function completionPanel(item, editable) {
+  const result = item.completion;
+  const panel = el("section", "paper stack todo-completion");
+  const header = el("div", "completion-heading");
+  header.append(el("h2", "", "完成情况"));
+  if (editable) header.append(button(result ? "编辑完成情况" : "＋ 记录完成情况", () => editCompletion(item), "link-button"));
+  panel.append(header);
+  if (!result) {
+    panel.append(el("small", "", "可直接粘贴截图，或记录处理结果、链接和附件。"));
+    return panel;
+  }
+  if (result.text) panel.append(el("p", "completion-text", result.text));
+  for (const url of result.urls) {
+    if (!validCompletionUrl(url)) continue;
+    const link = el("a", "completion-url", url);
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.prepend(icon("globe"));
+    panel.append(link);
+  }
+  addAttachments(panel, todoFiles(item).result, true);
+  panel.append(el("small", "", "更新于 " + new Date(result.updated).toLocaleString("zh-CN")));
+  return panel;
+}
+
 function editTodo(original, source) {
+  const files = original ? todoFiles(original) : { original: source?.kind === "inbox" ? source.files : [], result: [] };
   const currentId = source?.projectId || detailProject?.id || (section === "todos" ? projectSelect.value : "");
   const selected = new Set(original ? original.links.map((link) => link.id) : [currentId]);
   const choices = el("div", "full todo-projects");
@@ -42,7 +127,7 @@ function editTodo(original, source) {
     const item = {
       ...original, ...data, id: original?.id || crypto.randomUUID(), kind: "todo", day: original?.day || today,
       group: project?.group || original?.group || source?.group || "personal", updated: Math.max(Date.now(), (original?.updated || 0) + 1),
-      title: data.title.trim(), text: data.text.trim(), links, files: pendingFiles,
+      title: data.title.trim(), text: data.text.trim(), links, files: [...pendingFiles, ...files.result],
       origin: original?.origin || (source?.kind === "feedback" ? source.id : ""),
       checklist: data.checklist.trim().split("\n").filter(Boolean),
       minutes: Number(data.minutes),
@@ -79,7 +164,7 @@ function editTodo(original, source) {
   field("checklist", "检查清单（每行一项）", "textarea", original?.checklist?.join("\n"), false, true);
   field("text", "备注（选填）", "textarea", original?.text || source?.text, false, true);
   tagField(original || source);
-  attachments(original?.files || (source?.kind === "inbox" ? source.files : []));
+  attachments(files.original);
   recordDialog.showModal();
 }
 
@@ -95,7 +180,8 @@ function nextOccurrence(item) {
     next = addDays(first, Math.min(monthDay, Number(monthEnd(first).slice(-2))) - 1);
   }
   const offset = (Date.parse(next) - Date.parse(anchor)) / dayMs;
-  return { ...item, id: crypto.randomUUID(), day: today, monthDay, plan: next,
+  const { completion, ...template } = item;
+  return { ...template, files: todoFiles(item).original, id: crypto.randomUUID(), day: today, monthDay, plan: next,
     due: item.due ? addDays(item.due, offset) : "", state: "未开始", done: false,
     minutes: 0, completed: "", nextId: "", checklist: (item.checklist || []).map((s) => s.replace(/^✓ /, "")) };
 }
@@ -272,7 +358,7 @@ function todoCard(item) {
   if (!item.done) actions.append(button(item.timer ? "停止计时" : "计时", () => runAction(async () => {
     await persist([{ ...item, minutes: elapsed(item), timer: item.timer ? null : Date.now(), updated: Date.now() }]);
   })));
-  actions.append(button("编辑", () => editTodo(item)), button("详情", () => preview(item)), button("删除", () => trash(item)));
+  actions.append(button("完成情况", () => editCompletion(item)), button("编辑", () => editTodo(item)), button("详情", () => preview(item)), button("删除", () => trash(item)));
   card.append(check, body, actions);
   return card;
 }
@@ -295,7 +381,7 @@ function renderTodos() {
       const project = projects.find((p) => p.id === link.id);
       return project ? projectPath(project) : link.title;
     });
-    return [item.title, item.text, item.tags, item.checklist, ...names].join(" ").toLowerCase().includes(query);
+    return searchable(item).includes(query) || names.join(" ").toLowerCase().includes(query);
   }).sort(compareTodos);
   if (detailProject) $("#todo-count").textContent = items.length;
   const bar = el("div", "row-tools");

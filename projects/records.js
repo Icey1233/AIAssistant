@@ -158,6 +158,9 @@ function decodeRecords(items) {
       }
     }
     if (entry.kind === "revision" && (!entry.snapshot || typeof entry.revisionOf !== "string")) throw new Error("历史版本无效");
+    if (entry.kind === "revision" && entry.snapshot.kind === "todo" && entry.snapshot.completion) {
+      validateTodo({ ...entry.snapshot, files: entry.files });
+    }
     if (entry.kind === "resource" && !entry.removed) validateResource(entry);
     if (entry.kind === "todo" && !entry.removed) validateTodo(entry);
     if (entry.kind === "contact" && !entry.removed && (typeof entry.name !== "string" || !entry.name.trim() ||
@@ -355,7 +358,37 @@ function fileSize(size) {
   return size < 1024 * 1024 ? Math.ceil(size / 1024) + " KB" : (size / 1048576).toFixed(1) + " MB";
 }
 
-function addAttachments(container, files) {
+async function clipboardPng(file) {
+  if (file.type === "image/png") return file;
+  const image = await createImageBitmap(file);
+  const canvas = el("canvas");
+  canvas.width = image.width;
+  canvas.height = image.height;
+  canvas.getContext("2d").drawImage(image, 0, 0);
+  image.close();
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("图片转换失败")), "image/png");
+  });
+}
+
+function copyImageButton(file) {
+  const copy = button("复制图片", async () => {
+    copy.disabled = true;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": clipboardPng(file) })]);
+      copy.textContent = "已复制";
+    } catch {
+      copy.textContent = "复制失败，请打开原图复制";
+    } finally {
+      copy.disabled = false;
+      setTimeout(() => { copy.textContent = "复制图片"; }, 2500);
+    }
+  }, "link-button");
+  copy.setAttribute("aria-live", "polite");
+  return copy;
+}
+
+function addAttachments(container, files, copyImages = false) {
   if (!files?.length) return;
   const gallery = el("div", "attachments");
   for (const file of files) {
@@ -377,6 +410,7 @@ function addAttachments(container, files) {
       });
       preview.append(img);
       tile.append(preview);
+      if (copyImages) tile.append(copyImageButton(file));
     }
     tile.append(link);
     gallery.append(tile);
@@ -549,12 +583,12 @@ function field(name, label, type, value = "", required = false, wide = false) {
   return input;
 }
 
-function attachments(existing = []) {
+function attachments(existing = [], { hint, thumbnails } = {}) {
   pendingFiles = [...existing];
   const resource = section === "resources";
   const picker = field("files", resource ? "文档和附件" : "截图和附件", "file", "", false, true);
   picker.multiple = true;
-  const drop = el("div", "drop full", resource ? "拖入文档，或在此窗口粘贴截图" : "拖入文件，或在此窗口粘贴聊天截图");
+  const drop = el("div", "drop full", hint || (resource ? "拖入文档，或在此窗口粘贴截图" : "拖入文件，或在此窗口粘贴聊天截图"));
   const uploaded = el("div", "pending full");
   recordFields.append(drop, uploaded);
   if (recordForm.elements.namedItem("person")) addRecognition();
@@ -567,6 +601,13 @@ function attachments(existing = []) {
         refresh();
       }));
       if (/^image\/(png|jpeg|webp|gif)$/.test(file.type)) {
+        if (thumbnails) {
+          const thumb = el("img", "pending-thumb");
+          thumb.alt = file.name;
+          thumb.onload = thumb.onerror = () => URL.revokeObjectURL(thumb.src);
+          thumb.src = URL.createObjectURL(file);
+          row.prepend(thumb);
+        }
         row.append(button("标注 / 打码", () => annotate(file, add)));
       }
       uploaded.append(row);

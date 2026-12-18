@@ -76,7 +76,8 @@ function searchable(item) {
   const fields = ["title", "text", "name", "role", "phone", "description", "tags", "person", "projectName", "day",
     "type", "category", "basis", "at", "state", "version", "cause", "result", "next", "blocker", "step", "notes",
     "url", "platform", "device", "scene", "note", "channel", "hash", "unity", "sdk", "checklist", "packages"];
-  return [...fields.map((key) => item[key]), ...(item.files || []).map((f) => f.name),
+  return [...fields.map((key) => item[key]), item.completion?.text, ...(item.completion?.urls || []),
+    ...(item.files || []).map((f) => f.name),
     ...(item.links || []).map((p) => p.title), ...Object.keys(item.metrics || {})].join(" ").toLowerCase();
 }
 function matchesQuery(item, text) {
@@ -98,6 +99,7 @@ function listPanel(title, items, empty = "暂无记录") {
   return panel;
 }
 function showDrawer(title, ...nodes) {
+  drawer.onpaste = null;
   $("#drawer h2").textContent = title;
   $(".drawer-body").replaceChildren(...nodes);
   if (!drawer.open) drawer.showModal();
@@ -118,7 +120,7 @@ function revisionPanel(item) {
   }
   return box("修改历史 · " + history.length, container);
 }
-function infoBlock(item) {
+function infoBlock(item, editable = false) {
   const block = el("div", "stack");
   const labels = { title: "标题", description: "描述", text: "内容", role: "岗位", phone: "电话", name: "姓名",
     projectName: "所属项目", day: "日期", at: "时间", tags: "标签", person: "反馈人", source: "来源", type: "类型", state: "状态",
@@ -129,20 +131,23 @@ function infoBlock(item) {
     checklist: "清单", contactName: "联系人", author: "作者", status: "项目状态", inherit: "适用于下级", exclude: "例外项目" };
   for (const [key, label] of Object.entries(labels)) {
     let value = item[key];
-    if (value == null || value === "") continue;
+    if (value == null || value === "" || (Array.isArray(value) && !value.length)) continue;
     if (key === "inherit") value = value ? "是" : "否";
     if (key === "status") value = statuses[value];
     if (key === "exclude") value = value.map((id) => projects.find((p) => p.id === id)?.title || id);
     block.append(el("p", "body-text", label + "　" + (Array.isArray(value) ? value.join("\n") : value)));
   }
   for (const [label, value] of Object.entries(item.metrics || {})) block.append(el("p", "", label + "　" + value));
-  addAttachments(block, item.files);
+  if (item.kind === "todo") {
+    addAttachments(block, todoFiles(item).original, true);
+    if (editable || item.completion) block.append(completionPanel(item, editable));
+  } else addAttachments(block, item.files);
   return block;
 }
 function preview(item) {
   const actions = el("div", "row-tools");
   const current = item.kind === "feedback" ? { ...item, state: historyFor(item).at(-1)?.state || item.state } : item;
-  const nodes = [actions, infoBlock(current)];
+  const nodes = [actions, infoBlock(current, true)];
   const owner = item.kind ? projects.find((p) => p.id === item.projectId) : item;
   const links = item.links || (owner ? [owner] : []);
   for (const link of links) {
@@ -184,6 +189,14 @@ function preview(item) {
   if (related.length) nodes.push(listPanel("关联记录", related));
   nodes.push(revisionPanel(item));
   showDrawer(types[item.kind] || item.title, ...nodes);
+  if (item.kind === "todo") {
+    drawer.onpaste = (event) => {
+      const files = event.clipboardData.files;
+      if (!files.length) return;
+      event.preventDefault();
+      editCompletion(item, files);
+    };
+  }
 }
 async function trash(item) {
   if (!await ask("移至回收站？", "「" + headingOf(item) + "」及附带文件可以在回收站恢复。", "移入回收站", true)) return;
