@@ -281,6 +281,7 @@ function showSection() {
   if (previous) $("#project-detail").replaceChildren();
   if (desk.hidden) {
     focusedProject = "";
+    render();
     return;
   }
   $(".storage-note").textContent = demo ? "" : "资料和附件保存在当前浏览器。";

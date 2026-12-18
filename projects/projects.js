@@ -400,6 +400,7 @@ function renderList(items) {
   for (const label of ["项目 / 描述 / 下一步", "归属", "状态", "开始日期", "截止日期", "进度"]) {
     head.append(el("span", "", label));
   }
+  const tasks = todosByProject();
   const tree = new Map();
   const visible = new Set(items);
   for (const item of items) {
@@ -436,6 +437,7 @@ function renderList(items) {
       }
       branch.append(listRow(item, depth));
       host.append(branch);
+      if (tasks.has(item.id)) host.append(projectTodoList(item, tasks.get(item.id), depth));
       if (children && open) appendChildren(item.id, depth + 1);
     }
   }

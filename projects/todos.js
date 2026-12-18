@@ -143,6 +143,86 @@ async function changeTodo(item, state) {
   }
 }
 
+function todoStatusSelect(item) {
+  const select = selectBox("待办状态", todoStates.slice(1), todoState(item), (value) => {
+    select.disabled = true;
+    changeTodo(item, value);
+  });
+  select.title = "修改待办状态 · " + item.title;
+  return select;
+}
+
+function taskLine(item, showProjects = false) {
+  const row = el("div", "task-line");
+  const priority = el("span", "priority", item.priority);
+  priority.dataset.level = item.priority;
+  priority.title = item.priority + "优先级";
+  const details = button("", () => preview(item), "task-title");
+  details.title = item.title;
+  const date = item.due ? "截止 " + item.due : item.plan ? "计划 " + item.plan : "";
+  const late = !item.done && item.due && item.due < today;
+  details.append(el("strong", "", item.title));
+  const names = showProjects ? item.links.map((link) =>
+    projects.find((p) => p.id === link.id)?.title || link.title).join("、") : "";
+  const meta = [date, names].filter(Boolean).join(" · ");
+  if (meta) details.append(el("small", late ? "overdue" : "", meta));
+  if (item.done) row.classList.add("completed");
+  const status = todoStatusSelect(item);
+  status.setAttribute("aria-label", item.title + " · 待办状态");
+  row.append(priority, details, status);
+  return row;
+}
+
+function compareTodos(a, b) {
+  return Number(a.done) - Number(b.done) ||
+    priorities.indexOf(a.priority) - priorities.indexOf(b.priority) || b.updated - a.updated;
+}
+
+const expandedTodos = new Set();
+
+function todosByProject() {
+  const byProject = new Map();
+  const parents = new Map(projects.map((p) => [p.id, p.parentId]));
+  for (const todo of records.filter((r) => r.kind === "todo").sort(compareTodos)) {
+    // One task can link to several descendants as well as their parent.
+    const seen = new Set();
+    for (const link of todo.links) {
+      let id = link.id;
+      while (parents.has(id) && !seen.has(id)) {
+        seen.add(id);
+        if (!byProject.has(id)) byProject.set(id, []);
+        byProject.get(id).push(todo);
+        id = parents.get(id);
+      }
+    }
+  }
+  return byProject;
+}
+
+function projectTodoList(project, items, depth) {
+  const block = el("div", "project-todos");
+  block.style.setProperty("--depth", depth);
+  const pending = items.filter((item) => !item.done);
+  const toggle = button("", () => {
+    if (expandedTodos.has(project.id)) expandedTodos.delete(project.id);
+    else expandedTodos.add(project.id);
+    display();
+  }, "todo-toggle");
+  toggle.append(icon("right"), el("span", "", pending.length ? "待办 " + pending.length : "已完成 " + items.length));
+  toggle.title = project.title + " · 全部待办（含子项目）";
+  toggle.setAttribute("aria-label", project.title + " · " + pending.length + " 项未完成，共 " + items.length + " 项待办");
+  const list = el("div", "project-task-list");
+  function display() {
+    const open = expandedTodos.has(project.id);
+    toggle.setAttribute("aria-expanded", String(open));
+    const shown = open ? items : pending.slice(0, 1);
+    list.replaceChildren(...shown.map((item) => taskLine(item, open)));
+  }
+  block.append(toggle, list);
+  display();
+  return block;
+}
+
 function todoCard(item) {
   const card = el("article", "paper todo-card" + (item.done ? " completed" : ""));
   const check = el("input");
@@ -188,8 +268,7 @@ function todoCard(item) {
     body.append(line);
   }
   const actions = el("div", "entry-actions");
-  const state = selectBox("待办状态", todoStates.slice(1), todoState(item), (value) => changeTodo(item, value));
-  actions.append(state);
+  actions.append(todoStatusSelect(item));
   if (!item.done) actions.append(button(item.timer ? "停止计时" : "计时", () => runAction(async () => {
     await persist([{ ...item, minutes: elapsed(item), timer: item.timer ? null : Date.now(), updated: Date.now() }]);
   })));
@@ -217,8 +296,7 @@ function renderTodos() {
       return project ? projectPath(project) : link.title;
     });
     return [item.title, item.text, item.tags, item.checklist, ...names].join(" ").toLowerCase().includes(query);
-  }).sort((a, b) => Number(a.done) - Number(b.done) ||
-    priorities.indexOf(a.priority) - priorities.indexOf(b.priority) || b.updated - a.updated);
+  }).sort(compareTodos);
   if (detailProject) $("#todo-count").textContent = items.length;
   const bar = el("div", "row-tools");
   bar.append(el("small", "", [items.length + " 项", state, priority && priority + "优先级", query].filter(Boolean).join(" · ")),

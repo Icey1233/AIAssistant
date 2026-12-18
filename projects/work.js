@@ -25,7 +25,13 @@ function renderToday() {
     control.append(icon(glyph), el("small", "", label), el("strong", "", value));
     indicators.append(control);
   }
-  const tasks = listPanel("今日优先", focus, "今天没有到期或高优先级待办");
+  const tasks = box("今日优先");
+  if (!focus.length) tasks.append(el("p", "", "今天没有到期或高优先级待办"));
+  for (const item of focus) {
+    const row = taskLine(item);
+    row.classList.add("focus-task");
+    tasks.append(row);
+  }
   tasks.append(button("＋ 新建待办", () => editTodo(), "link-button"));
   const deadlines = projects.filter((p) => !p.archived && !ancestors(p).some((a) => a.archived) && deadline(p).type).sort(compare);
   if (!projects.length) tasks.prepend(button("创建第一个项目", () => edit(), "link-button"));
@@ -34,25 +40,92 @@ function renderToday() {
     listPanel("最近更新", records.filter((r) => types[r.kind]).sort((a,b) => b.updated - a.updated).slice(0, 6)));
   results.replaceChildren(indicators, strip);
 }
+// Keep unfinished edits across dashboard redraws and reloads of the same tab.
+const draftKey = storageKey + ".dailyDrafts";
+const draftEdits = new Map();
+if (!demo) {
+  try {
+    for (const [key, draft] of JSON.parse(sessionStorage.getItem(draftKey) || "[]")) {
+      if (draft.day === today) draftEdits.set(key, draft);
+    }
+  } catch {
+    message($("#notice"), "无法读取暂存的日志草稿。");
+  }
+}
+
+function storeDraftEdits() {
+  if (demo) return;
+  try {
+    sessionStorage.setItem(draftKey, JSON.stringify([...draftEdits]));
+  } catch {
+    message($("#notice"), "暂存失败，请在离开页面前保存日志。");
+  }
+}
+
+function draftEditor(key, entries) {
+  const saved = draftEdits.get(key);
+  const first = saved || entries[0];
+  const added = entries.filter((r) => !saved?.activityIds.includes(r.id));
+  const name = projectLabel(first);
+  const seed = { day: today, projectId: first.projectId || "", group: first.group, projectName: name,
+    activityIds: [...(saved?.activityIds || []), ...added.map((r) => r.id)] };
+  const lines = added.map((r) => types[r.kind] + " · " + headingOf(r));
+  const block = el("div", "daily-draft");
+  const input = el("textarea");
+  input.setAttribute("aria-label", name + " · 日志草稿");
+  input.placeholder = "今天做了什么？";
+  input.value = [saved?.text, ...lines].filter(Boolean).join("\n");
+  input.rows = Math.min(7, Math.max(2, input.value.split("\n").length));
+  const actions = el("div", "draft-actions");
+  const more = button("补充详情", () => {
+    scope.value = first.group;
+    openEntry("logs", null, { ...seed, text: input.value });
+  }, "link-button");
+  const save = button("保存为日志", async () => {
+    save.disabled = more.disabled = input.disabled = true;
+    try {
+      await persist([{ ...seed, kind: "logs", id: crypto.randomUUID(), updated: Date.now(),
+        text: input.value.trim(), include: true, files: [] }]);
+      draftEdits.delete(key);
+      storeDraftEdits();
+      if (section === "today") renderToday();
+    } catch (error) {
+      message($("#notice"), error.message);
+      save.disabled = more.disabled = input.disabled = false;
+    }
+  }, "primary");
+  save.disabled = !input.value.trim();
+  input.oninput = () => {
+    save.disabled = !input.value.trim();
+    draftEdits.set(key, { ...seed, text: input.value });
+    storeDraftEdits();
+  };
+  actions.append(more, save);
+  block.append(el("strong", "", name), input, actions);
+  return block;
+}
+
 function dailyDrafts() {
   const panel = box("今日日志草稿");
-  const logged = new Set(records.filter((r) => r.kind === "logs").flatMap((r) => r.activityIds || [r.commitId, r.origin]));
+  const logs = records.filter((r) => r.kind === "logs");
+  const submitted = new Set(logs.flatMap((r) => r.activityIds || []));
+  const logged = new Set(logs.flatMap((r) => r.activityIds || [r.commitId, r.origin]));
   const byProject = new Map();
+  // Automatic completion logs cover the source, but do not submit a user's draft.
+  const before = draftEdits.size;
+  for (const [key, draft] of draftEdits) {
+    if (draft.day !== today || draft.activityIds.every((id) => submitted.has(id))) draftEdits.delete(key);
+    else byProject.set(key, []);
+  }
+  if (before !== draftEdits.size) storeDraftEdits();
   for (const item of records) {
     if (item.day !== today || !["feedback", "follow", "release", "commit", "sample", "knowledge", "archive"].includes(item.kind) ||
       logged.has(item.id) || item.todoId) continue;
-    const key = item.projectId || item.group;
+    const key = JSON.stringify([today, item.group, item.projectId || ""]);
     if (!byProject.has(key)) byProject.set(key, []);
     byProject.get(key).push(item);
   }
-  for (const entries of byProject.values()) {
-    const first = entries[0];
-    const text = entries.map((r) => types[r.kind] + " · " + headingOf(r)).join("\n");
-    panel.append(el("p", "body-text", text), button("整理为日志 · " + projectLabel(first), () => {
-      scope.value = first.group;
-      openEntry("logs", null, { projectId: first.projectId || "", text, activityIds: entries.map((r) => r.id) });
-    }, "link-button"));
-  }
+  for (const [key, entries] of byProject) panel.append(draftEditor(key, entries));
   if (!byProject.size) panel.append(el("p", "", "当天新增的反馈、进展、测试与版本记录会汇总到这里。"));
   panel.append(button("写日志", () => openEntry("logs"), "link-button"));
   return panel;
@@ -161,45 +234,136 @@ $("#from-template").onclick = () => {
   showDrawer("项目模板", list);
 };
 let calendarMonth = monthStart(today);
-function renderCalendar() {
-  const controls = el("div", "row-tools");
-  const input = el("input");
-  input.type = "month";
-  input.value = calendarMonth.slice(0, 7);
-  input.onchange = () => {
-    if (!input.value) return;
-    calendarMonth = input.value + "-01";
-    renderCalendar();
-  };
-  controls.append(input, button("今天", () => { calendarMonth = monthStart(today); renderCalendar(); }));
-  const grid = el("div", "calendar");
-  for (const weekday of "一二三四五六日") grid.append(el("small", "", weekday));
-  const start = (new Date(calendarMonth).getUTCDay() + 6) % 7;
-  const last = Number(monthEnd(calendarMonth).slice(-2));
-  const events = [];
-  for (const p of projects) if (p.end) events.push([p.end, "截止", p]);
+
+function monthEvents(first) {
+  const days = new Map();
+  function add(day, kind, label, item) {
+    if (!day || monthStart(day) !== first) return;
+    if (!days.has(day)) days.set(day, []);
+    days.get(day).push({ kind, label, item });
+  }
+  add(dueDate(first), "report", "月报");
+  for (const project of projects) add(project.end, "due", "截止", project);
   for (const r of records) {
     if (r.kind === "todo") {
-      if (r.plan) events.push([r.plan, "计划", r]);
-      if (r.due) events.push([r.due, "截止", r]);
-    } else if (["logs", "feedback", "release"].includes(r.kind)) events.push([r.day, types[r.kind], r]);
-  }
-  for (let i = 0; i < last; i++) {
-    const day = addDays(calendarMonth, i);
-    const cell = el("div", day === today ? "now" : "");
-    if (!i) cell.style.gridColumnStart = start + 1;
-    cell.append(button(String(i + 1), () => openEntry("logs", null, { day })));
-    if (day === dueDate(calendarMonth)) cell.append(button("交月报", () => {
-      period = "month";
-      reportMonth.value = addDays(calendarMonth, -1).slice(0, 7);
-      location.hash = "reports";
-    }, "pill"));
-    for (const [when, label, entry] of events) {
-      if (day === when) cell.append(button(label + " · " + headingOf(entry), () => preview(entry), "pill"));
+      if (r.plan === r.due) add(r.due, "due", "计划及截止", r);
+      else {
+        add(r.plan, "plan", "计划", r);
+        add(r.due, "due", "截止", r);
+      }
+    } else if (["logs", "feedback", "release"].includes(r.kind)) {
+      add(r.day, r.kind, types[r.kind], r);
     }
-    grid.append(cell);
   }
-  results.replaceChildren(controls, grid);
+  const order = ["report", "due", "plan", "release", "feedback", "logs"];
+  for (const events of days.values()) {
+    events.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  }
+  return days;
+}
+
+function calendarEvent(event, day, full = false) {
+  const { kind, label, item } = event;
+  const title = item ? headingOf(item) : "提交上月月报";
+  const control = button("", () => {
+    if (item) return preview(item);
+    drawer.close();
+    period = "month";
+    reportMonth.value = addDays(monthStart(day), -1).slice(0, 7);
+    location.hash = "reports";
+  }, "calendar-event");
+  control.dataset.kind = kind;
+  control.title = label + " · " + title;
+  control.setAttribute("aria-label", control.title);
+  const caption = !full && label === "计划及截止" ? "截止" : label;
+  control.append(el("span", "", caption), el("strong", "", title));
+  if (item?.done || item?.status === "done") control.classList.add("finished");
+  if (full) {
+    const context = item?.kind === "todo" ? todoState(item) : item?.projectId ? projectLabel(item) : "";
+    if (context) control.append(el("small", "", context));
+    control.append(icon("right"));
+  }
+  return control;
+}
+
+function calendarCell(day, events) {
+  const cell = el("div", "calendar-day");
+  if (day === today) cell.setAttribute("aria-current", "date");
+  const dayNumber = String(Number(day.slice(-2)));
+  const write = () => {
+    drawer.close();
+    openEntry("logs", null, { day });
+  };
+  function showDay() {
+    const list = el("div", "stack day-agenda");
+    if (!events.length) list.append(el("p", "", "当天暂无安排"));
+    for (const event of events) list.append(calendarEvent(event, day, true));
+    list.append(button("写日志", write, "primary"));
+    showDrawer(day + " · " + events.length + " 项", list);
+  }
+
+  const heading = el("div", "calendar-day-head");
+  const number = button(dayNumber, events.length ? showDay : write, "day-number");
+  number.setAttribute("aria-label", day + (events.length ? "，查看 " + events.length + " 项" : "，写日志"));
+  const create = button("", write, "add-day-log");
+  create.title = day + " 写日志";
+  create.setAttribute("aria-label", create.title);
+  create.append(icon("plus"));
+  heading.append(number, create);
+  cell.append(heading);
+  if (events.length) {
+    const count = button(String(events.length), showDay, "day-count");
+    count.setAttribute("aria-label", day + "，共 " + events.length + " 项");
+    cell.append(count);
+    for (const event of events.slice(0, 2)) cell.append(calendarEvent(event, day));
+    if (events.length > 2) cell.append(button("另有 " + (events.length - 2) + " 项", showDay, "day-more"));
+  }
+  return cell;
+}
+
+function renderCalendar() {
+  const controls = el("div", "calendar-controls");
+  const input = el("input");
+  input.type = "month";
+  input.min = "0001-01";
+  input.max = "9999-12";
+  input.setAttribute("aria-label", "选择月份");
+  input.value = calendarMonth.slice(0, 7);
+  function switchMonth(day) {
+    calendarMonth = monthStart(day);
+    renderCalendar();
+  }
+  input.onchange = () => {
+    if (input.value && input.validity.valid) switchMonth(input.value + "-01");
+    else input.value = calendarMonth.slice(0, 7);
+  };
+  const prev = button("", () => switchMonth(addDays(calendarMonth, -1)));
+  const next = button("", () => switchMonth(addDays(calendarMonth, 31)));
+  prev.append(icon("left"));
+  next.append(icon("right"));
+  prev.setAttribute("aria-label", "上个月");
+  next.setAttribute("aria-label", "下个月");
+  prev.disabled = calendarMonth === "0001-01-01";
+  next.disabled = calendarMonth === "9999-12-01";
+  controls.append(prev, input, next, button("今天", () => switchMonth(today), "back-today"));
+
+  const grid = el("div", "calendar");
+  for (const weekday of "一二三四五六日") grid.append(el("span", "weekday", "周" + weekday));
+  const offset = (new Date(calendarMonth).getUTCDay() + 6) % 7;
+  const days = Number(monthEnd(calendarMonth).slice(-2));
+  const events = monthEvents(calendarMonth);
+  const size = Math.ceil((offset + days) / 7) * 7;
+  for (let i = 0; i < size; i++) {
+    if (i < offset || i >= offset + days) {
+      grid.append(el("div", "calendar-padding"));
+      continue;
+    }
+    const day = addDays(calendarMonth, i - offset);
+    grid.append(calendarCell(day, events.get(day) || []));
+  }
+  const panel = el("section", "calendar-panel");
+  panel.append(controls, grid);
+  results.replaceChildren(panel);
 }
 function statistics() {
   const input = el("input");
