@@ -388,7 +388,7 @@ function isRetired(rule) {
 }
 function historyFor(entry) {
   return records.filter((r) => r.parent === entry.id && ["follow", "retire"].includes(r.kind))
-    .sort((a, b) => a.updated - b.updated);
+    .sort((a, b) => (a.created ?? a.updated) - (b.created ?? b.updated));
 }
 
 function entryCard(r) {
@@ -425,18 +425,27 @@ function entryCard(r) {
     if (value) card.append(el("p", "body-text", label + " · " + value));
   }
   if (r.tags) header.append(el("span", "pill", r.tags));
+  if (r.kind === "feedback") header.append(button("编辑反馈", () => openEntry("feedback", r), "link-button edit-feedback"));
   if (r.origin) {
     const source = records.find((item) => item.id === r.origin);
     if (source) actions.append(button("查看原始反馈", () => preview(source)));
   }
   if (r.kind !== "logs") {
-    card.append(el("small", "saved-time", "录入于 " + new Date(r.updated).toLocaleString("zh-CN", {hour12:false})));
+    const created = r.created ?? r.updated;
+    const stamp = (time) => new Date(time).toLocaleString("zh-CN", { hour12: false });
+    card.append(el("small", "saved-time", "录入于 " + stamp(created) + (r.updated > created ? " · 修改于 " + stamp(r.updated) : "")));
   }
   addAttachments(card, r.files);
   for (const event of history) {
     const item = el("div", "event");
     item.append(el("strong", "", [event.day, event.at, event.state || "标记失效"].filter(Boolean).join(" · ")), el("p", "body-text", event.text));
     addAttachments(item, event.files);
+    if (event.kind === "follow") {
+      const controls = el("div", "entry-actions");
+      controls.append(button("编辑进展", () => openEntry("follow", event)));
+      recordActions(controls, event);
+      item.append(controls);
+    }
     card.append(item);
   }
   recordActions(actions, r);
@@ -609,70 +618,85 @@ function beginDialog(title, action, submit) {
 }
 
 function openEntry(kind, original, seed = {}) {
-  const editingLog = original?.kind === "logs";
-  const fromFeedback = original?.kind === "feedback";
+  const editingEntry = original?.kind === kind;
+  const fromFeedback = original?.kind === "feedback" && !editingEntry;
   const follow = kind === "follow" || kind === "retire";
   const log = kind === "logs";
   const doc = kind === "document";
-  const editingDoc = original?.kind === "document";
-  const base = editingDoc || editingLog ? original : seed;
+  const base = editingEntry ? original : seed;
+  const editingFeedback = editingEntry && kind === "feedback";
+  const updates = editingFeedback ? historyFor(original) : [];
+  const currentState = updates.at(-1)?.state || base.state;
   const ownerGroup = original?.group || projects.find((p) => p.id === seed.projectId)?.group || seed.group || detailProject?.group || scope.value;
   const projectsHere = projects.filter((p) => p.group === ownerGroup).map((p) => [p.id, projectPath(p)]);
   if (!follow && !log && !projectsHere.length && !original) return createProjectHere();
-  const headings = { logs: editingLog ? "编辑日志" : "写工作日志", feedback: "记录反馈", follow: "补充进展",
+  const headings = { logs: "写工作日志", feedback: "记录反馈", follow: "补充进展",
     archive: "新增档案", retire: "标记失效", document: "添加文档与附件" };
-  beginDialog(headings[kind], follow ? "追加记录" : "保存", async (data) => {
+  const editHeadings = { logs: "编辑日志", feedback: "编辑反馈", follow: "编辑进展", document: "编辑文档与附件" };
+  const title = editingEntry ? editHeadings[kind] : headings[kind];
+  beginDialog(title, editingEntry ? "保存修改" : follow ? "追加记录" : "保存", async (data) => {
     const selectedId = data.projectId ?? original?.projectId ?? seed.projectId ?? detailProject?.id ?? "";
     const project = projects.find((item) => item.id === selectedId);
     if (doc && !data.url && !pendingFiles.length) throw new Error("请填写文档链接或添加附件。");
     if (data.url && !/^https?:\/\//i.test(data.url)) throw new Error("文档链接需要使用 http 或 https。");
     if (log) data.include = Boolean(data.include);
     const entry = {
-      ...base, ...data, kind, id: editingLog || editingDoc ? original.id : crypto.randomUUID(),
+      ...base, ...data, kind, id: editingEntry ? original.id : crypto.randomUUID(),
       updated: Date.now(), files: pendingFiles, group: ownerGroup,
       projectId: selectedId, projectName: project?.title || (original?.projectId === selectedId ? original.projectName : "") || "其他工作",
     };
-    if (follow) entry.parent = original.id;
+    if (follow && !editingEntry) entry.parent = original.id;
     if (kind === "archive") entry.inherit = Boolean(data.inherit);
-    if (fromFeedback && !follow || editingLog && original.origin) entry.origin = editingLog ? original.origin : original.id;
+    if (fromFeedback && !follow) entry.origin = original.id;
+    if (editingEntry && (kind === "feedback" || kind === "follow")) entry.created = original.created ?? original.updated;
     const changes = [entry];
+    if (editingFeedback && selectedId !== original.projectId) {
+      for (const update of updates) {
+        changes.push({ ...update, projectId: selectedId, projectName: entry.projectName,
+          created: update.created ?? update.updated, updated: entry.updated });
+      }
+    }
+    if (editingFeedback && updates.length && currentState !== entry.state) {
+      changes.push({ id: crypto.randomUUID(), kind: "follow", parent: entry.id, group: ownerGroup,
+        projectId: selectedId, projectName: entry.projectName, day: today, at: new Date().toTimeString().slice(0, 5),
+        state: entry.state, text: "处理状态从「" + currentState + "」改为「" + entry.state + "」", updated: entry.updated });
+    }
     if (seed.inboxId) changes.push({ ...records.find((r) => r.id === seed.inboxId), removed: true, updated: Date.now() });
     await persist(changes);
     resetFilters();
+    const destination = { follow: "feedback", document: "archive", retire: "archive" }[kind] || kind;
     if (detailProject && inDetail(entry)) {
-      detailTab = follow ? sections[original.kind][0] : doc ? "文档与附件" : sections[kind][0];
+      detailTab = doc ? "文档与附件" : sections[destination][0];
       renderProjectDetail();
       $(".detail-content").scrollIntoView({ block: "nearest" });
       return;
     }
-    const destination = follow ? original.kind : doc ? "archive" : kind;
+    jumpTo = follow ? entry.parent : entry.id;
     if (section !== destination || scope.value !== ownerGroup) {
       scope.value = ownerGroup;
       focusedProject = selectedId;
-      jumpTo = follow ? original.id : entry.id;
       if (section === destination) showSection();
       else location.hash = destination;
       return;
     }
     if (projectSelect.value) projectSelect.value = selectedId;
-    jumpTo = follow ? original.id : entry.id;
     renderEntries();
   });
-  if (original && !editingLog && !editingDoc) recordFields.append(el("p", "full", projectLabel(original) + " · " + original.title));
+  if (original && !editingEntry) recordFields.append(el("p", "full", projectLabel(original) + " · " + original.title));
   if (!follow) {
     const items = log ? [["", "其他工作"], ...projectsHere] : projectsHere;
     if (original?.projectId && !items.some(([id]) => id === original.projectId)) items.push([original.projectId, original.projectName]);
     const chosen = original?.projectId ?? seed.projectId ?? (section === kind || detailProject || doc ? projectSelect.value : "");
     const project = field("projectId", "所属项目", items, chosen, !log, true);
-    if (fromFeedback || detailProject || seed.commitId) project.disabled = true;
+    if (fromFeedback || (detailProject && !editingFeedback) || seed.commitId) project.disabled = true;
   }
   field("day", kind === "feedback" ? "收到日期" : "日期", "date", base.day || today, true, log || doc || kind === "retire");
   if (log) {
     field("text", "今天做了什么", "textarea", base.text || "", true, true);
-    field("result", "结果或数据", "text", editingLog ? original.result : "", false, true);
-    field("blocker", "卡点", "text", editingLog ? original.blocker : "");
-    field("next", "下一步", "text", editingLog ? original.next : "");
-    field("include", "用于周报和月报", "checkbox", editingLog ? original.include : true, false, true);
+    field("result", "结果或数据", "text", base.result, false, true);
+    field("blocker", "卡点", "text", base.blocker);
+    field("next", "下一步", "text", base.next);
+    field("include", "用于周报和月报", "checkbox", base.include ?? true, false, true);
   } else if (doc) {
     field("title", "资料名称", "text", base.title, true, true);
     field("url", "文档链接", "url", base.url, false, true).placeholder = "https://…";
@@ -688,19 +712,21 @@ function openEntry(kind, original, seed = {}) {
   } else if (kind === "retire") {
     field("text", "变更原因及确认人", "textarea", "", true, true);
   } else {
-    field("at", "时间", "time", new Date().toTimeString().slice(0, 5), true);
+    field("at", "时间", "time", base.at || new Date().toTimeString().slice(0, 5), true);
     if (kind === "feedback") {
-      const source = field("source", "反馈方", sources);
-      feedbackPerson(source);
-      field("type", "类型", feedbackTypes);
-      field("version", "涉及版本或渠道", "text");
+      const source = field("source", "反馈方", sources, base.source);
+      feedbackPerson(source, base);
+      field("type", "类型", feedbackTypes, base.type);
+      field("version", "涉及版本或渠道", "text", base.version);
       field("title", "标题", "text", base.title, true, true);
       field("text", "对方原话或需求描述", "textarea", base.text, true, true);
     }
-    field("state", "处理状态", statusesForFeedback, follow ? "处理中" : "待确认", true, true);
-    if (follow) field("text", "处理结果、变更内容或确认人", "textarea", "", true, true);
+    field("state", "处理状态", statusesForFeedback, currentState || (follow ? "处理中" : "待确认"), true, true);
+    if (follow) field("text", "处理结果、变更内容或确认人", "textarea", base.text, true, true);
     attachments(base.files);
-    recordFields.append(el("p", "full", "保存后保留原始内容，后续变化通过「补充进展」追加。"));
+    recordFields.append(el("p", "full", editingEntry
+      ? "修改前的内容和附件保存在「详情与历史」中。"
+      : "后续可直接编辑，也可以通过「补充进展」追加处理记录。"));
   }
   if (!follow) tagField(base);
   if (log) attachments(base.files);

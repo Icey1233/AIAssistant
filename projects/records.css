@@ -86,6 +86,7 @@
 .record-meta { gap: 6px 15px; }
 .record-meta strong { color: #4955c3; font-weight: 600; }
 #desk .body-text { white-space: pre-wrap; font-size: 14px; color: #47556c; line-height: 1.8; }
+.record-meta .edit-feedback { margin-left: auto; padding: 5px 10px; border-radius: 7px; background: var(--pale); }
 .entry-actions { gap: 18px; margin-top: 15px; }
 #desk .saved-time { font-size: 12px; display: block; margin-top: 12px; color: #778197; }
 .event { margin-top: 16px; padding: 11px 17px; border-radius: 0 10px 10px 0; border-left: 3px solid #abb5f8; background: #f6f7fc; }

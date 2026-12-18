@@ -192,7 +192,7 @@ input, select, textarea, .search {
 .row {
   display: grid;
   align-items: center;
-  grid-template-columns: minmax(0, 2.15fr) .78fr .81fr 1fr 1fr 1.16fr 22px;
+  grid-template-columns: minmax(0, 2.15fr) .78fr .81fr 1fr 1fr 1.16fr 100px;
   gap: 15px;
   padding: 17px 23px;
   border-top: 1px solid #edf0f5;
@@ -274,6 +274,18 @@ input, select, textarea, .search {
 .progress > span { flex: 1; min-width: 34px; height: 6px; background: #e9ecf3; border-radius: 5px; overflow: hidden; }
 .progress i { display: block; height: 100%; border-radius: inherit; background: var(--blue); }
 .personal .progress i { background: #23a88f; }
+.project-buttons { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.add-child {
+  position: relative;
+  padding: 7px 9px;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--blue);
+  background: var(--pale);
+  border-radius: 8px;
+}
+.add-child:hover { color: white; background: #4855db; }
+.add-child svg { width: 15px; height: 15px; }
 .edit { color: #929caf; }
 .row:hover .edit { color: var(--blue); }
 .empty { padding: 36px 18px 46px; text-align: center; border-top: 1px solid var(--line); }
@@ -389,9 +401,14 @@ dialog p { margin-top: 15px; line-height: 1.8; overflow-wrap: anywhere; }
   #summary button { padding: 15px 14px; column-gap: 10px; }
   #summary i { width: 36px; height: 36px; }
   #summary svg { width: 20px; height: 20px; }
-  .row { padding-inline: 16px; gap: 9px; grid-template-columns: minmax(0, 1.8fr) .62fr .79fr .94fr .94fr 1fr 18px; }
+  .row { padding-inline: 16px; }
   .row .project i { display: none; }
   .tools { padding: 14px 16px; }
+}
+@media (min-width: 761px) and (max-width: 1000px), (min-width: 1141px) and (max-width: 1299px) {
+  .row { grid-template-columns: minmax(0, 1.8fr) .62fr minmax(78px, .79fr) minmax(108px, 1fr) minmax(108px, 1fr) .9fr 58px; gap: 9px; }
+  .row .date { font-size: 12px; }
+  .add-child span { display: none; }
 }
 @media (max-width: 760px) {
   .wrap { width: calc(100% - 32px); }
@@ -436,6 +453,8 @@ dialog p { margin-top: 15px; line-height: 1.8; overflow-wrap: anywhere; }
   .start::before { content: "起"; color: var(--muted); }
   .end::before { content: "止"; color: var(--muted); }
   .progress { grid-area: progress; }
+  .row:has(.add-child) .progress { grid-column: 1 / 3; }
+  .project-buttons { grid-row: 3; grid-column: 3; justify-self: end; }
   .edit { display: none; }
   .row .date small { display: none; }
   .mobile-due { display: inline; margin-left: 5px; font-size: 12px; }

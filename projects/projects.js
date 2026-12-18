@@ -362,7 +362,7 @@ function progressButton(project) {
   return control;
 }
 
-function listRow(p) {
+function listRow(p, depth) {
   const row = el("div", "row " + p.group);
   row.append(projectButton(p, "open-project"));
   const category = el("span", "tag", groups[p.group]);
@@ -382,7 +382,16 @@ function listRow(p) {
   editIcon.title = "快速预览";
   editIcon.setAttribute("aria-label", "预览" + p.title);
   editIcon.append(icon("right"));
-  row.append(category, status, start, end, progress, editIcon);
+  const actions = el("div", "project-buttons");
+  if (depth < 2) {
+    const child = button("", () => edit(null, p), "add-child");
+    child.title = "新建子项目";
+    child.setAttribute("aria-label", "为「" + p.title + "」新建子项目");
+    child.append(icon("plus"), el("span", "", "子项目"));
+    actions.append(child);
+  }
+  actions.append(editIcon);
+  row.append(category, status, start, end, progress, actions);
   return row;
 }
 
@@ -425,7 +434,7 @@ function renderList(items) {
         const index = toggleCount++;
         branch.append(toggle);
       }
-      branch.append(listRow(item));
+      branch.append(listRow(item, depth));
       host.append(branch);
       if (children && open) appendChildren(item.id, depth + 1);
     }
@@ -704,9 +713,10 @@ form.onsubmit = async (event) => {
   const saved = await saveProject(original, data, form.querySelector('[role="alert"]'));
   if (!saved) return;
   editor.close();
-  for (const parent of ancestors(data)) collapsed.delete(parent.id);
+  const path = ancestors(data);
+  for (const parent of path) collapsed.delete(parent.id);
   remember("collapsed", [...collapsed]);
-  if (!original) $("#project-mode").value = "live";
+  if (!original) $("#project-mode").value = path.some((p) => p.archived) ? "archived" : "live";
   if (group !== "all") group = data.group;
   if (!matches(data, filter.value)) filter.value = "all";
   search.value = "";

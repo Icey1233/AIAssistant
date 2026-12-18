@@ -121,7 +121,7 @@ function revisionPanel(item) {
 function infoBlock(item) {
   const block = el("div", "stack");
   const labels = { title: "标题", description: "描述", text: "内容", role: "岗位", phone: "电话", name: "姓名",
-    day: "日期", at: "时间", tags: "标签", person: "反馈人", source: "来源", type: "类型", state: "状态",
+    projectName: "所属项目", day: "日期", at: "时间", tags: "标签", person: "反馈人", source: "来源", type: "类型", state: "状态",
     priority: "优先级", plan: "计划", due: "截止", repeat: "重复", minutes: "分钟", result: "结果", next: "下一步",
     blocker: "卡点", step: "下一步", basis: "依据", version: "版本", channel: "渠道", time: "测试时间", device: "设备",
     scene: "场景", platform: "平台", note: "说明", notes: "备注", category: "分类", url: "链接", cause: "原因",
@@ -141,7 +141,8 @@ function infoBlock(item) {
 }
 function preview(item) {
   const actions = el("div", "row-tools");
-  const nodes = [actions, infoBlock(item)];
+  const current = item.kind === "feedback" ? { ...item, state: historyFor(item).at(-1)?.state || item.state } : item;
+  const nodes = [actions, infoBlock(current)];
   const owner = item.kind ? projects.find((p) => p.id === item.projectId) : item;
   const links = item.links || (owner ? [owner] : []);
   for (const link of links) {
@@ -159,9 +160,11 @@ function preview(item) {
   }
   if (!item.kind) actions.append(button("管理项目", () => manageProject(item), "link-button"));
   if (item.kind === "feedback") {
+    action("编辑反馈", () => openEntry("feedback", item));
     action("转为待办", () => editTodo(null, item));
-    action("补充 / 更正", () => openEntry("follow", item));
+    action("补充进展", () => openEntry("follow", item));
   }
+  if (item.kind === "follow") action("编辑进展", () => openEntry("follow", item));
   if (item.kind === "todo") action("编辑", () => editTodo(item));
   if (item.kind === "contact") action("编辑", () => editContact(item));
   if (item.kind === "inbox") inboxActions(item, actions);

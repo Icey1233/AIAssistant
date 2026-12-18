@@ -88,15 +88,18 @@ function frequentContacts(list) {
   }).slice(0, 3);
 }
 
-function feedbackPerson(source) {
-  const input = field("person", "反馈人", "text", "", true);
+function feedbackPerson(source, base) {
+  const input = field("person", "反馈人", "text", base.person, true);
   input.placeholder = "输入姓名或选择同事";
   input.autocomplete = "off";
-  const list = colleagues();
-  if (!list.length) return;
   const id = el("input");
   id.type = "hidden";
   id.name = "contactId";
+  id.value = base.contactId || "";
+  recordFields.append(id);
+  input.addEventListener("input", () => { id.value = ""; });
+  const list = colleagues();
+  if (!list.length) return;
   const shortcuts = el("div", "full colleague-chips");
   shortcuts.append(el("small", "", "常用同事"));
   const picker = el("div", "full colleague-picker");
@@ -122,7 +125,6 @@ function feedbackPerson(source) {
     toggle.setAttribute("aria-expanded", "false");
     input.focus();
   }
-  input.addEventListener("input", () => { id.value = ""; });
   for (const person of frequentContacts(list)) {
     const chip = button(person.name, () => choose(person), "colleague-chip");
     chip.title = [person.name, person.role, person.phone].filter(Boolean).join(" · ");
@@ -145,5 +147,5 @@ function feedbackPerson(source) {
   };
   showMatches();
   shortcuts.append(toggle);
-  recordFields.append(id, shortcuts, picker);
+  recordFields.append(shortcuts, picker);
 }
