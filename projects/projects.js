@@ -3,6 +3,8 @@
 const $ = (selector) => document.querySelector(selector);
 const all = (selector) => [...document.querySelectorAll(selector)];
 const icons = {
+  globe: '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
+  document: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8l-5-5Zm0 0v5h5M9 12h6m-6 4h4"/>',
   archive: '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
@@ -337,6 +339,9 @@ function edit(project = null) {
   message(form.querySelector('[role="alert"]'));
   $("#editor-title").textContent = project ? "编辑项目" : "新建项目";
   $("#delete").hidden = !project;
+  $("#project-links").hidden = !project;
+  $("#pinned").hidden = true;
+  if (project) showProjectRules(project);
   const values = project ?? {
     title: "", group: group === "all" ? "company" : group, status: "planned",
     start: today, end: "", progress: 0, step: "", notes: "",
@@ -421,7 +426,7 @@ function ask(title, description, action, destructive = false) {
 
 $("#delete").onclick = async () => {
   const original = editing;
-  if (!await ask("删除项目？", "将删除「" + original.title + "」及其备注。", "确认删除", true)) return;
+  if (!await ask("删除项目？", "将删除「" + original.title + "」及其项目备注。已有日志、反馈和档案仍可按原项目名查找。", "确认删除", true)) return;
   const removed = await save((items) => {
     checkRevision(items, original);
     return items.filter((p) => p.id !== original.id);
@@ -437,8 +442,15 @@ $("#backup").onclick = () => {
   message(backups.querySelector('[role="alert"]'));
   backups.showModal();
 };
-$("#export").onclick = () => {
-  const file = new Blob([JSON.stringify({ format: storageKey, projects }, null, 2)], { type: "application/json" });
+$("#export").onclick = async () => {
+  let file;
+  try {
+    const records = await exportRecords();
+    file = new Blob([JSON.stringify({ format: storageKey, projects, records })], { type: "application/json" });
+  } catch {
+    message(backups.querySelector('[role="alert"]'), "导出失败，请检查本机存储和可用空间。");
+    return;
+  }
   const link = el("a");
   link.href = URL.createObjectURL(file);
   link.download = "猫死机-项目备份-" + today + ".json";
@@ -453,15 +465,23 @@ $("#file").onchange = async (event) => {
   if (!file) return;
   const errorBox = backups.querySelector('[role="alert"]');
   let incoming;
+  let records;
   try {
     const data = JSON.parse(await file.text());
     if (data.format !== storageKey) throw new Error();
     incoming = validate(data.projects);
+    records = decodeRecords(data.records ?? []);
   } catch {
     message(errorBox, "无法读取备份，请选择由本页导出的完整 JSON 文件。");
     return;
   }
-  if (!await ask("导入备份？", "文件里有 " + incoming.length + " 个项目。同一项目保留最近保存的版本，其他项目会合并。", "确认导入")) return;
+  if (!await ask("导入备份？", "文件里有 " + incoming.length + " 个项目和 " + records.length + " 条相关记录。按最近保存时间合并。", "确认导入")) return;
+  try {
+    await mergeRecords(records);
+  } catch {
+    message(errorBox, "记录导入失败，请检查可用空间和文件内容。");
+    return;
+  }
   const imported = await save((items) => {
     const merged = new Map(items.map((p) => [p.id, p]));
     for (const project of incoming) {
@@ -474,6 +494,9 @@ $("#file").onchange = async (event) => {
   if (imported) {
     backups.close();
     reset();
+    showSection();
+  } else {
+    message(errorBox, "工作记录已合并，项目清单保存失败。请检查可用空间后重新导入。");
   }
 };
 

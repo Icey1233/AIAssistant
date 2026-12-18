@@ -7,6 +7,10 @@
   <title>项目管理 · 猫死机</title>
   <link rel="stylesheet" href="./projects.css">
   <script src="./projects.js" defer></script>
+  <link rel="stylesheet" href="./records.css">
+  <script src="./records.js" defer></script>
+  <script src="./performance.js" defer></script>
+  <script src="./resources.js" defer></script>
 </head>
 <body>
   <header class="site">
@@ -26,6 +30,16 @@
       <a href="./">进入我的项目 <i data-icon="right"></i></a>
     </aside>
     <p id="notice" role="alert" hidden></p>
+    <div class="modules" aria-label="项目工作区">
+      <a href="#overview">项目概览</a>
+      <a href="#logs">工作日志</a>
+      <a href="#feedback">反馈记录</a>
+      <a href="#archive">项目档案</a>
+      <a href="#performance">性能数据</a>
+      <a href="#reports">周报与月报</a>
+      <a href="#resources">常用资源</a>
+    </div>
+    <div id="overview">
     <div class="heading">
       <div>
         <h1>项目管理</h1>
@@ -83,6 +97,53 @@
       <span id="total" role="status"></span>
       <span id="storage-hint"><i data-icon="device"></i>仅保存在当前浏览器，清除网站数据前请导出备份。</span>
     </footer>
+    </div>
+    <section id="desk" hidden>
+      <div class="heading">
+        <div><h1 id="section-name"></h1><p id="section-hint"></p></div>
+        <button id="add-entry" class="primary"></button>
+      </div>
+      <div class="record-filters">
+        <select id="scope" aria-label="项目归属"><option value="company">公司</option><option value="personal">个人</option></select>
+        <select id="project-select" aria-label="选择项目"></select>
+        <select id="kind-filter" aria-label="筛选类型"></select>
+        <select id="source-filter" aria-label="反馈方"><option value="">全部来源</option><option>策划</option><option>投放</option><option>测试</option><option>其他</option></select>
+        <select id="state-filter" aria-label="处理状态"><option value="">全部状态</option><option>待确认</option><option>处理中</option><option>已解决</option><option>已搁置</option></select>
+        <label class="search"><i data-icon="search"></i><input type="search" id="record-search" aria-label="搜索记录"></label>
+        <div class="dates"><input id="from" type="date" aria-label="从哪天开始"><span>至</span><input id="to" type="date" aria-label="到哪天结束"></div>
+        <button id="clear-filters">重置</button>
+      </div>
+      <div id="records"></div>
+      <section id="report-panel" hidden>
+        <div class="report-controls">
+          <div class="switch">
+            <button data-period="week" aria-pressed="true">周报</button>
+            <button data-period="month" aria-pressed="false">月报</button>
+          </div>
+          <input type="date" id="report-day" aria-label="选择周内任意一天">
+          <input type="month" id="report-month" aria-label="月报所属月份" hidden>
+          <button id="schedule">提交日设置</button>
+        </div>
+        <div class="report-grid">
+          <section class="paper" id="sources"></section>
+          <section class="paper">
+            <h2 id="report-title"></h2>
+            <p id="due"></p>
+            <div class="report-buttons">
+              <button id="draft">整理初稿</button>
+              <button id="ai">交给 AI 总结</button>
+            </div>
+            <textarea id="draft-text" rows="13" aria-label="报告正文" placeholder="从左侧素材整理初稿，或粘贴 AI 润色后的内容。"></textarea>
+            <div class="report-buttons">
+              <button id="copy-report">复制正文</button>
+              <button id="save-report" class="primary">保存报告</button>
+            </div>
+            <p id="draft-status" role="status"></p>
+          </section>
+        </div>
+      </section>
+      <p class="storage-note"></p>
+    </section>
     <noscript>请启用 JavaScript 使用项目管理。</noscript>
   </main>
   <dialog id="editor" aria-labelledby="editor-title">
@@ -91,6 +152,13 @@
         <h2 id="editor-title"></h2>
         <button type="button" data-close aria-label="关闭"><i data-icon="close"></i></button>
       </div>
+      <div id="project-links" hidden>
+        <button type="button" data-open="logs">写日志</button>
+        <button type="button" data-open="feedback">反馈记录</button>
+        <button type="button" data-open="archive">项目档案</button>
+        <button type="button" data-open="performance">性能数据</button>
+      </div>
+      <div id="pinned" hidden></div>
       <div class="fields">
         <label class="full">项目名称<input name="title" autofocus required maxlength="80" placeholder="例如：游戏首发版本"></label>
         <label>归属<select name="group"><option value="company">公司</option><option value="personal">个人</option></select></label>
@@ -114,13 +182,25 @@
       <h2 id="backup-title">数据备份</h2>
       <button type="button" data-close aria-label="关闭"><i data-icon="close"></i></button>
     </div>
-    <p>备份文件包含所有公司和个人项目。更换浏览器时，可以导入这份文件。导入会合并新增项目，同一项目保留最近保存的版本。</p>
+    <p>备份包含公司和个人的全部项目、工作记录、附件、报告、性能数据和常用资源。只有设置了解锁口令的密码会保持加密，其他密码和资料均可直接读取。导入时，同一条记录保留最近保存的版本。</p>
     <input type="file" accept=".json,application/json" id="file" hidden>
     <p role="alert" hidden></p>
     <div class="actions">
       <button id="import">导入备份</button>
       <button id="export" class="primary">导出备份</button>
     </div>
+  </dialog>
+  <dialog id="record-dialog" aria-labelledby="record-title">
+    <form id="record-form">
+      <div class="dialog-heading"><h2 id="record-title"></h2><button data-close type="button" aria-label="关闭"><i data-icon="close"></i></button></div>
+      <div class="fields" id="record-fields"></div>
+      <p role="alert" hidden></p>
+      <div class="actions"><button type="button" data-close>取消</button><button type="submit" class="primary">保存</button></div>
+    </form>
+  </dialog>
+  <dialog id="attachment-view">
+    <div class="dialog-heading"><h2>截图原图</h2><button data-close aria-label="关闭"><i data-icon="close"></i></button></div>
+    <img alt="反馈截图">
   </dialog>
   <dialog id="confirm" aria-labelledby="confirm-title">
     <form method="dialog">
