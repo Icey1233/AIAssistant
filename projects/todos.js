@@ -106,9 +106,9 @@ function completionPanel(item, editable) {
   return panel;
 }
 
-function editTodo(original, source) {
+function editTodo(original, source, selectedProject) {
   const files = original ? todoFiles(original) : { original: source?.kind === "inbox" ? source.files : [], result: [] };
-  const currentId = source?.projectId || detailProject?.id || (section === "todos" ? projectSelect.value : "");
+  const currentId = selectedProject?.id || source?.projectId || detailProject?.id || (section === "todos" ? projectSelect.value : "");
   const selected = new Set(original ? original.links.map((link) => link.id) : [currentId]);
   const choices = el("div", "full todo-projects");
   const available = todoProjectOptions();

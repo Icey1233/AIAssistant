@@ -383,6 +383,10 @@ function listRow(p, depth) {
   editIcon.setAttribute("aria-label", "预览" + p.title);
   editIcon.append(icon("right"));
   const actions = el("div", "project-buttons");
+  const todo = button("", () => editTodo(null, null, p), "add-todo");
+  todo.title = "为「" + p.title + "」新建待办";
+  todo.setAttribute("aria-label", todo.title);
+  todo.append(icon("plus"), el("span", "", "待办"));
   if (depth < 2) {
     const child = button("", () => edit(null, p), "add-child");
     child.title = "新建子项目";
@@ -390,6 +394,7 @@ function listRow(p, depth) {
     child.append(icon("plus"), el("span", "", "子项目"));
     actions.append(child);
   }
+  actions.append(todo);
   actions.append(editIcon);
   row.append(category, status, start, end, progress, actions);
   return row;

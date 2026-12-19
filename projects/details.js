@@ -170,7 +170,13 @@ function renderProjectDetail() {
     const people = colleagues().map((person) => ({ person, count: related.filter((r) =>
       r.contactId === person.id || (!r.contactId && r.person === person.name)).length }))
       .filter((p) => p.count).sort((a, b) => b.count - a.count).slice(0, 5);
-    grid.append(listPanel("未完成待办", related.filter((r) => r.kind === "todo" && !r.done).slice(0, 6)),
+    const pending = related.filter((r) => r.kind === "todo" && !r.done);
+    const tasks = box("未完成待办");
+    if (pending.length) {
+      for (const item of pending.slice(0, 6)) tasks.append(summaryRow(item));
+    } else tasks.append(el("p", "", "暂无记录"));
+    tasks.append(button("＋ 添加待办", () => editTodo(null, null, project), "primary"));
+    grid.append(tasks,
       listPanel("待跟进反馈", related.filter(unresolved).slice(0, 6)),
       listPanel("最近更新", related.filter((r) => types[r.kind]).slice(0, 6)),
       listPanel("常用联系人", people.map((p) => p.person)));
