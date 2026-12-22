@@ -18,8 +18,15 @@
   <script src="./work.js?v=life2" defer></script>
   <script src="./tools.js" defer></script>
   <script src="./backup.js" defer></script>
-  <script src="./cloud.js?v=pair2" defer></script>
-  <script src="./mail.js?v=pair2" defer></script>
+  <script src="./cloud.js?v=account1" defer></script>
+  <script src="./login.js?v=account1" defer></script>
+  <link rel="stylesheet" href="./login.css?v=account1">
+  <script>
+    if (location.protocol === "https:" && new URLSearchParams(location.search).get("demo") !== "1") {
+      document.documentElement.classList.add("login-required");
+    }
+  </script>
+  <script src="./mail.js?v=account1" defer></script>
   <link rel="stylesheet" href="./mail.css?v=mail1">
   <script src="./day.js?v=life2" defer></script>
   <script src="./life-store.js?v=life2" defer></script>
@@ -38,6 +45,23 @@
   <script src="./assistant.js?v=life1" defer></script>
 </head>
 <body>
+  <dialog id="account-login" aria-labelledby="login-title">
+    <form method="dialog">
+      <div class="brand"><span class="cat" aria-hidden="true"></span>猫死机</div>
+      <h1 id="login-title">登录小助手</h1>
+      <div id="login-fields" hidden>
+        <input type="password" id="login-password" aria-label="小助手密码" required minlength="10" maxlength="256" disabled>
+        <button class="primary" type="submit" disabled>登录</button>
+        <p>在这台设备上保持登录 7 天</p>
+      </div>
+      <div id="login-wait" hidden>
+        <p>正在等待本机确认。首次设置完成后，其他设备可直接用密码登录。</p>
+        <details><summary>设备标识</summary><code id="login-fingerprint"></code></details>
+      </div>
+      <p role="alert" id="login-error" hidden></p>
+      <button id="login-retry" type="button" hidden>重试</button>
+    </form>
+  </dialog>
   <header class="site">
     <div class="wrap">
       <a href="../" class="brand"><span class="cat" aria-hidden="true"></span>猫死机</a>

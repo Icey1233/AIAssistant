@@ -3,6 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "dependencies": {
-    "@alicloud/pop-core": "1.8.0"
+    "@alicloud/pop-core": "1.8.0",
+    "ali-oss": "6.23.0"
   }
 }

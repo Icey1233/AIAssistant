@@ -21,25 +21,21 @@ if len(sys.argv) > 1 and not mail:
 if target.suffix != ".zip" or source.parent in target.parents:
     sys.exit("请将 .zip 部署包保存到网站目录之外。")
 
-key = home / "配对密钥.txt"
-if not key.exists():
-    fd = os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as file:
-        file.write(secrets.token_urlsafe(32) + "\n")
-token = key.read_bytes().strip()
-if len(token) != 43 or key.is_symlink() or key.stat().st_mode & 0o077:
-    sys.exit("请检查本机配对密钥格式和访问权限。")
-
 with TemporaryDirectory() as folder:
     stage = Path(folder)
     for name in ("index.js", "package.json", "package-lock.json"):
         shutil.copyfile(source / name, stage / name)
     subprocess.run(["npm", "ci", "--omit=dev", "--ignore-scripts", "--no-fund", "--no-audit"], cwd=stage, check=True)
-    if mail:
-        proof = hashlib.sha256(b"aiassistant/mail/v1:" + token).hexdigest().encode()
-        (stage / "mail.sha256").write_bytes(hashlib.sha256(proof).digest())
-    else:
+    if not mail:
+        # This local setup credential can only approve the first browser before registration.
+        key = home / "initial-setup"
+        if not key.exists():
+            fd = os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w") as file:
+                file.write(secrets.token_urlsafe(32))
+        if key.is_symlink() or key.stat().st_mode & 0o077 or key.stat().st_size != 43:
+            sys.exit("请检查本机初始化文件的访问权限。")
         shutil.copyfile(source / "storage-policy.json", stage / "storage-policy.json")
-        (stage / "pairing.sha256").write_bytes(hashlib.sha256(token).digest())
+        (stage / "setup.sha256").write_bytes(hashlib.sha256(key.read_bytes()).digest())
     shutil.make_archive(str(target.with_suffix("")), "zip", folder)
 print("已生成", target)

@@ -21,19 +21,21 @@ let mailQuery = "";
 let mailLimit = 50;
 
 function checkMailSession(session) {
-  if (!session || session !== cloudSession) throw new Error("设备连接已变更");
+  if (!activeLogin(session)) throw new Error("请重新登录。");
 }
 
 async function mailRequest(session, account, params) {
   checkMailSession(session);
-  const proof = await cloudDigest(encoder.encode("aiassistant/mail/v1:" + session.token));
   const response = await fetch(mailEndpoint, {
     method: "POST", credentials: "omit", cache: "no-store", redirect: "error",
     signal: AbortSignal.timeout(55000),
-    body: JSON.stringify({ ...params, proof, provider: account.provider, address: account.address, password: account.password }),
+    body: JSON.stringify({ ...params, token: session.token, provider: account.provider, address: account.address, password: account.password }),
   });
   checkMailSession(session);
-  if (response.status === 401) throw new Error("邮件服务配对失败，请检查设备连接");
+  if (response.status === 401) {
+    await expireLogin();
+    throw new Error("登录已过期。");
+  }
   const data = await response.json();
   if (!response.ok) {
     if (params.action === "sync" && response.status === 422 && data.error?.startsWith("登录失败") &&
@@ -233,7 +235,7 @@ function linkMailbox(provider) {
     const account = { provider, address, id: crypto.randomUUID(),
       password: provider === "gmail" ? data.password.replace(/\s/g, "") : data.password.trim() };
     const session = cloudSession;
-    if (!session) throw new Error("请先连接云端设备");
+    if (!session) throw new Error("请先登录");
     const response = await mailRequest(session, account, { action: "sync" });
     if (!recordDialog.open || !recordFields.contains(password)) return false;
     const updated = mergeMailbox({ account, folders: {} }, response);
@@ -252,12 +254,12 @@ function linkMailbox(provider) {
   help.href = url;
   help.target = "_blank";
   help.rel = "noopener noreferrer";
-  recordFields.append(help, el("p", "full", "用邮箱专用凭证只读连接。凭证和邮件列表加密保存在北京私有 OSS，已配对设备可使用。香港函数按需连接邮箱获取正文和附件。"));
+  recordFields.append(help, el("p", "full", "用邮箱专用凭证只读连接。凭证和邮件列表加密保存在北京私有 OSS，登录后可使用。香港函数按需连接邮箱获取正文和附件。"));
   recordDialog.showModal();
 }
 
 async function unlinkMailbox(provider) {
-  if (!confirm("断开" + mailProviders[provider][0] + "？所有已配对设备将停止同步此邮箱。")) return;
+  if (!confirm("断开" + mailProviders[provider][0] + "？所有设备将停止同步此邮箱。")) return;
   await runMailbox(provider, async (session) => {
     await mailPut(session, provider, null);
     mailBlocked.delete(provider);
@@ -342,9 +344,9 @@ function paintMail() {
   sync.textContent = mailBusy.size ? "同步中…" : "立即同步";
   const status = $("#mail-status");
   if (!cloudSession) {
-    status.textContent = "先连接小助手，再添加邮箱";
+    status.textContent = "登录在线版后可添加邮箱";
     if (location.protocol === "https:") {
-      accounts.append(button("连接设备", configureCloud, "link-button"));
+      accounts.append(button("登录", restoreLogin, "link-button"));
     } else {
       const link = el("a", "link-button", "打开在线收件箱");
       link.href = "https://icey1233.github.io/AIAssistant/projects/#inbox";

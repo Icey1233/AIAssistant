@@ -1,6 +1,6 @@
-# 北京 OSS 临时凭证签发
+# 小助手登录与同步
 
-手机和电脑从 `https://icey1233.github.io` 打开助手。网页以配对密钥换取一小时的临时凭证，只能列举、读取和写入私有桶 `super-auto` 的 `aiassistant/` 目录。同步数据由网页另用口令加密。
+手机和电脑从 `https://icey1233.github.io/AIAssistant/projects/` 打开助手，使用同一个密码登录，每次登录有效 7 天。网页从密码分别派生登录凭据和数据加密密钥。北京函数为登录会话签发短期 OSS 凭证，只能列举、读取和写入私有桶 `super-auto` 的 `aiassistant/v2/` 目录。服务端登录记录单独存放在 `aiassistant/auth-v2/`。旧版加密资料保留在 `aiassistant/v1/`。
 
 ## RAM
 
@@ -13,12 +13,8 @@
 
 ## 部署
 
-1. 在本目录运行 `python3 package_fc.py`。需要 npm。首次运行会生成随机配对密钥，后续打包复用。部署包和密钥默认放在 Mac 的 `~/Library/Application Support/AIAssistant/`。部署包仅包含密钥的 SHA-256 摘要。
+1. 在本目录运行 `python3 package_fc.py` 和 `python3 package_fc.py --mail`。需要 npm。部署包默认放在 Mac 的 `~/Library/Application Support/AIAssistant/`。首次打包时自动生成仅用于初始化的本机文件 `initial-setup`。北京部署包只包含其 SHA-256 摘要。
 2. 在函数计算北京地域创建事件函数 `aiassistant-sts`。选择 Node.js 内置运行时、入口 `index.handler`、函数角色 `AiAssistantIssuer`、最低实例 0、超时 15 秒，允许访问公网 STS。上传 `aiassistant-sts.zip`。
-3. 创建 HTTP 触发器，使用 HTTPS 地址，允许 POST 和 OPTIONS，选择匿名调用，由函数校验来源和配对密钥。FC 默认网关会添加跨域响应头，函数内重复设置会导致浏览器拒绝响应。请求与响应包含敏感凭证，请保持请求和响应正文日志关闭。
+3. 在香港地域为邮箱函数上传 `aiassistant-mail.zip`。两个函数使用 HTTPS 触发器，允许 POST 和 OPTIONS，选择匿名调用，由函数校验来源和登录状态。香港函数向北京函数验证会话后才连接邮箱。FC 默认网关会添加跨域响应头，函数内重复设置会导致浏览器拒绝响应。请保持请求和响应正文日志关闭。
 4. 设定 Bucket 跨域规则。来源为 `https://icey1233.github.io`，允许 GET、PUT、HEAD，允许请求头 `authorization`、`content-type`、`x-oss-*`，暴露响应头 `ETag` 和 `x-oss-request-id`。
-5. 在手机和电脑的网页中分别填写触发器 HTTPS 地址和 `配对密钥.txt` 中的内容，使用相同同步口令。密钥仅在个人设备间传递，口令单独保管。
-
-## 更换配对密钥
-
-将原密钥文件移到安全位置，重新打包并部署，随后在各设备上输入新密钥。旧凭证最多仍有效一小时。需要立即停止签发时，在控制台停用 HTTP 触发器。
+5. 仅首次初始化时，管理员从本机向北京函数提交 `approve` 请求，`device` 为目标浏览器显示的设备标识，`setup` 取自本机初始化文件。24 小时内在该浏览器设置密码。设置完成后初始化入口自动关闭。其他设备直接使用同一密码登录。

@@ -1,15 +1,12 @@
 "use strict";
 
-const { createHash, timingSafeEqual } = require("node:crypto");
-const { readFileSync } = require("node:fs");
-const { join } = require("node:path");
 const { connect } = require("node:tls");
 const { ImapFlow } = require("imapflow");
 const { convert } = require("html-to-text");
 
 const origin = "https://icey1233.github.io";
 const hosts = { qq: "imap.qq.com", gmail: "imap.gmail.com", feishu: "imap.feishu.cn" };
-const expected = readFileSync(join(__dirname, "mail.sha256"));
+const authEndpoint = "https://aiassistant-sts-velksvyxre.cn-beijing.fcapp.run/";
 const folders = ["inbox", "sent"];
 
 function reply(statusCode, value) {
@@ -157,12 +154,20 @@ exports.handler = async function (event) {
     if (method === "OPTIONS") return reply(200, {});
     if (method !== "POST" || typeof http.body !== "string" || http.body.length > 8000000) return reply(400, {});
     request = JSON.parse(http.isBase64Encoded ? Buffer.from(http.body, "base64").toString() : http.body);
-    const digest = createHash("sha256").update(request.proof || "").digest();
-    if (!timingSafeEqual(expected, digest)) return reply(401, {});
+    if (!/^[A-Za-z0-9_-]{43}$/.test(request.token)) return reply(401, {});
   } catch {
     return reply(400, {});
   }
   try {
+    const verified = await fetch(authEndpoint, {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(11000),
+      headers: { Origin: origin, "Content-Type": "text/plain" },
+      body: JSON.stringify({ action: "verify", token: request.token }),
+    });
+    if (verified.status === 401) return reply(401, {});
+    if (!verified.ok || !((await verified.json()).until > Date.now())) {
+      return reply(503, { error: "暂时无法确认登录状态" });
+    }
     if (request.action === "probe") {
       const checks = await Promise.all(Object.entries(hosts).map(async ([key, host]) => [key, await reachable(host)]));
       return reply(200, Object.fromEntries(checks));
