@@ -49,7 +49,9 @@ function applySpace() {
   renderNavigation();
   if (!personal) resetLifeView();
   const labels = { today: personal ? "生活手帐" : "今日工作台", calendar: personal ? "生活日历" : "工作日历",
-    logs: personal ? "生活日志" : "工作日志", knowledge: personal ? "笔记库" : "技术知识库" };
+    logs: personal ? "生活日记" : "工作日志", knowledge: personal ? "笔记库" : "技术知识库" };
+  sections.logs[1] = personal ? "" : "每天记一件事，周报和月报就有了素材。";
+  sections.logs[2] = personal ? "写日记" : "写日志";
   for (const [key, name] of Object.entries(labels)) {
     sections[key][0] = name;
     $(".modules [href='#" + key + "']").lastChild.textContent = name;
@@ -103,6 +105,7 @@ const shortDay = (day) => Number(day.slice(5, 7)) + "月" + Number(day.slice(8))
 
 function goDay(day) {
   pickedDay = day === today ? "" : day;
+  if (group === "personal") lifeChoice = "";
   agendaTab = "focus";
   if (section === "house") return renderHouse();
   renderToday();
@@ -181,7 +184,11 @@ function agendaItem(item) {
   const task = item.kind === "todo";
   const row = el("article", "brief-row");
   if (task) {
-    const tick = button("", () => item.done ? changeTodo(item, "未开始") : editCompletion(item, [], "已完成"), "day-check");
+    const tick = button("", () => {
+      if (item.done) return changeTodo(item, "未开始");
+      if (group === "personal") return changeTodo(item, "已完成");
+      editCompletion(item, [], "已完成");
+    }, "day-check");
     tick.setAttribute("aria-label", (item.done ? "重新打开" : "完成") + item.title);
     if (item.done) tick.append(icon("check"));
     row.append(tick);
@@ -193,7 +200,7 @@ function agendaItem(item) {
   row.append(label);
   if (task) {
     row.dataset.level = item.priority;
-    if (!item.done && taskRank(item) < 5) row.append(button("排明天", () => postpone(item), "defer"));
+    if (!pickedDay && !item.done && taskRank(item) < 5) row.append(button("排明天", () => postpone(item), "defer"));
     row.append(todoStatusSelect(item));
     if (item.due && item.due < today && !item.done) label.lastChild.className = "overdue";
     if (item.checklist?.length) {

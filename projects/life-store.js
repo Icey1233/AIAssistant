@@ -2,12 +2,13 @@
 
 const lifeCategories = {
   routine: "每日节奏", check: "随身清单", chore: "周期家务", stock: "物品",
-  buy: "待买", book: "书单", rule: "生活守则", note: "随记",
+  buy: "待买", book: "书籍", rule: "生活准则", note: "随手记",
 };
-const lifeCycles = ["每日", "每周", "周末", "单周", "双周", "每月", "每月1号", "首个周末",
+const lifeCycles = ["每日", "工作日", "每周", "周末", "单周", "双周", "每月", "每月1号", "首个周末",
   "每季度", "每半年", "每年", "每两年", "手动"];
 const lifeTextFields = ["area", "section", "place", "note", "related", "time", "endTime"];
-const lifeEditableFields = ["title", ...lifeTextFields, "cycle", "weekday", "checked", "marks", "order"];
+const lifeEditableFields = ["title", ...lifeTextFields, "cycle", "weekday", "checked", "marks", "order",
+  "author", "reading", "bookPage", "bookPages"];
 
 function lifeValues(row) {
   const values = {};
@@ -20,7 +21,7 @@ function lifeValues(row) {
 function validateLife(item) {
   if (item.group !== "personal" || typeof item.category !== "string" || !Object.hasOwn(lifeCategories, item.category) ||
       typeof item.title !== "string" || !item.title.trim()) throw new Error("请检查生活记录的归属、分类和名称。");
-  for (const key of [...lifeTextFields, "sourceKey", "stockId"]) {
+  for (const key of [...lifeTextFields, "sourceKey", "stockId", "author"]) {
     if (item[key] !== undefined && typeof item[key] !== "string") throw new Error("生活记录的文字格式有误。");
   }
   if ((item.checked !== undefined && typeof item.checked !== "boolean") ||
@@ -29,6 +30,13 @@ function validateLife(item) {
     throw new Error("请检查生活记录的勾选状态、顺序或打卡日期。");
   }
   if (item.cycle !== undefined && !lifeCycles.includes(item.cycle)) throw new Error("请选择重复周期。");
+  if (item.category === "book") {
+    if (item.reading !== undefined && typeof item.reading !== "boolean") throw new Error("请检查阅读状态。");
+    for (const page of [item.bookPage, item.bookPages]) {
+      if (page !== undefined && (!Number.isSafeInteger(page) || page < 0)) throw new Error("页码应为非负整数。");
+    }
+    if (item.bookPages && item.bookPage > item.bookPages) throw new Error("阅读页码不能超过总页数。");
+  }
   if (item.weekday !== undefined && (!Number.isInteger(item.weekday) || item.weekday < 0 || item.weekday > 7)) {
     throw new Error("请选择有效的星期。");
   }
@@ -119,15 +127,19 @@ function lifeEdit(item = { category: "note" }) {
     data.title = data.title.trim();
     if (scheduled) data.weekday = Number(data.weekday || 0);
     if (checked) data.checked = checked.checked;
-    await lifeUpdate(item, data);
+    await lifeUpdate(item, category === "book" ? bookFieldsToValues(data) : data);
   });
-  field("title", "名称", "text", item.title, true, true);
+  const titles = { book: "书名", rule: "给自己的准则", note: "内容" };
+  field("title", titles[category] || "名称", "text", item.title, true, true);
+  if (category === "book") field("author", "作者", "text", item.author);
   const scheduled = ["routine", "chore", "check"].includes(category);
   if (category === "stock" || category === "buy") {
     field("area", "房间", "text", item.area);
     if (category === "stock") field("place", "存放位置", "text", item.place);
   }
-  const section = field("section", category === "check" ? "清单名称" : "分组", "text", item.section, category === "check", true);
+  const groups = { check: "清单名称", rule: "适用场景", routine: "时段名称" };
+  const section = field("section", groups[category] || "分组", "text", item.section, category === "check", category !== "book");
+  if (category === "rule") section.placeholder = "例如购物、相处、做决定";
   const names = new Set(records.filter((r) => r.kind === "life" && r.category === category && r.section).map((r) => r.section));
   if (names.size) {
     const list = el("datalist");
@@ -153,8 +165,9 @@ function lifeEdit(item = { category: "note" }) {
       if (choices.length) field("related", "关联清单", [["", "无"], ...choices], item.related, false, true);
     }
   }
-  field("note", "备注", "textarea", item.note, false, true);
-  const state = { stock: "已核对", buy: "已买到", book: "已读完" }[category];
+  if (category === "book") bookFields(item);
+  else field("note", category === "rule" ? "具体怎么做" : "备注", "textarea", item.note, false, true);
+  const state = { stock: "已核对", buy: "已买到" }[category];
   const checked = state && field("checked", state, "checkbox", item.checked, false, true);
   if (item.id) {
     const remove = button("移入回收站", async () => {

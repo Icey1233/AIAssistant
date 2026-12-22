@@ -7,6 +7,7 @@ function assistantExcerpt(item) {
     content.push(lifeCategories[item.category], item.area, item.section, item.place, item.cycle);
     if (item.cycle) content.push(lifeMarked(item,today) ? "本期已勾选" : "尚未勾选");
     if (item.category === "buy") content.push(item.checked ? "已买到" : "待购买");
+    if (item.category === "book") content.push(item.author, bookStatus(item), item.bookPage && "已读 " + item.bookPage + " 页");
   }
   if (item.projectId) content.push(projectLabel(item));
   if (item.kind === "todo") {
@@ -41,6 +42,7 @@ function assistantMaterials(question, project, intent) {
   const results = [];
   const candidates = [...projects.filter((p) => !p.archived), ...records.filter((r) => allowed.includes(r.kind))];
   for (const item of candidates) {
+    if (group === "personal" && item.kind === "logs" && item.include === false) continue;
     if (item.kind === "archive" && isRetired(item)) continue;
     if (ids) {
       const relevant = !item.kind ? ids.has(item.id) : inDetail(item, ids) || (item.kind === "archive" && appliesTo(item, project));
@@ -68,6 +70,8 @@ function assistantMaterials(question, project, intent) {
       else if (item.kind === "archive" && item.type === "硬性约束") score = 30;
     } else {
       if (item.kind === "life" && question.includes(item.title)) score += 50;
+      if (/读书|在读|书架|读到/.test(question) && item.category === "book") score += item.reading ? 35 : 15;
+      if (/准则|守则/.test(question) && item.category === "rule") score += item.checked ? 35 : 15;
       if (/买|补货/.test(question) && item.category === "buy" && !item.checked) score += 25;
       if (/家务|打扫/.test(question) && item.category === "chore" && lifeDue(item,today)) score += 20;
       if (project && item.kind === "archive") score += 12;

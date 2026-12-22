@@ -3,6 +3,14 @@
 const $ = (selector) => document.querySelector(selector);
 const all = (selector) => [...document.querySelectorAll(selector)];
 const icons = {
+  home: '<path d="M3 10l9-7 9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1Z"/>',
+  book: '<path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5Q16 3 12 6v14"/>',
+  compass: '<circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5Z"/>',
+  pencil: '<path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1 1-5Zm10-10 4 4M13 21h8"/>',
+  bag: '<rect x="4" y="6" width="16" height="15" rx="4"/><path d="M9 6V5a3 3 0 0 1 6 0v1M8 21v-5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v5M10 10h4"/>',
+  broom: '<path d="m14 10 6-8M8 12l7 5M3 17c4-1 3-5 8-8l6 4c-1 3-1 6 2 8-6 1-12 0-16-4Zm5 3 2-3"/>',
+  trash: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15m-9 4v7m4-7v7"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
   game: '<path d="M8 6h8c3 0 4 2 5 8s-2 7-5 3l-1-1H9l-1 1c-3 4-6 3-5-3s2-8 5-8Z"/><path d="M7 11h4m-2-2v4m6-1h.1M17 10h.1"/>',
   code: '<path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-14-4 18"/>',
   chart: '<path d="M3 3v18h18M8 16v-5m5 5V5m5 11V9"/>',

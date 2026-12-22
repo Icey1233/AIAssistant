@@ -293,6 +293,7 @@ function showSection() {
     includeChildren = true;
   }
   section = Object.hasOwn(sections, next) ? next : "overview";
+  if (group === "personal" && next !== "packing") packedDay = "";
   for (const link of all(".modules a")) {
     if (link.hash === "#" + section) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
@@ -473,7 +474,7 @@ function entryCard(r) {
   } else {
     const label = group === "personal" ? "用于生活回顾" : "用于报告";
     header.append(el("span", "status " + (r.include ? "done" : ""), r.include ? label : "仅日志"));
-    actions.append(button("编辑日志", () => openEntry("logs", r)));
+    actions.append(button(group === "personal" ? "编辑日记" : "编辑日志", () => openEntry("logs", r)));
   }
   card.append(header, el("h2", "", r.title || r.text));
   if (r.title) card.append(el("p", "body-text", r.text));
@@ -698,7 +699,7 @@ function openEntry(kind, original, seed = {}) {
   if (!follow && !log && !projectsHere.length && !original) return createProjectHere();
   const headings = { logs: "写" + sections.logs[0], feedback: "记录反馈", follow: "补充进展",
     archive: "新增档案", retire: "标记失效", document: "添加文档与附件" };
-  const editHeadings = { logs: "编辑日志", feedback: "编辑反馈", follow: "编辑进展", document: "编辑文档与附件" };
+  const editHeadings = { logs: group === "personal" ? "编辑日记" : "编辑日志", feedback: "编辑反馈", follow: "编辑进展", document: "编辑文档与附件" };
   const title = editingEntry ? editHeadings[kind] : headings[kind];
   beginDialog(title, editingEntry ? "保存修改" : follow ? "追加记录" : "保存", async (data) => {
     const selectedId = data.projectId ?? original?.projectId ?? seed.projectId ?? detailProject?.id ?? "";
@@ -749,7 +750,7 @@ function openEntry(kind, original, seed = {}) {
     renderEntries();
   });
   if (original && !editingEntry) recordFields.append(el("p", "full", projectLabel(original) + " · " + original.title));
-  if (!follow) {
+  if (!follow && !(log && group === "personal" && !projectsHere.length && !original?.projectId)) {
     const items = log ? [["", "未关联项目"], ...projectsHere] : projectsHere;
     if (original?.projectId && !items.some(([id]) => id === original.projectId)) items.push([original.projectId, original.projectName]);
     const chosen = original?.projectId ?? seed.projectId ?? (section === kind || detailProject || doc ? projectSelect.value : "");

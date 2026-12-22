@@ -1,0 +1,75 @@
+.life-principles {
+  container-type: inline-size;
+  min-width: 0;
+}
+.principle-filters {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 24px;
+}
+.principle-filters :is(.search, select) {
+  background: var(--surface);
+  border-color: var(--line);
+  font-size: 14px;
+  height: 42px;
+}
+.principle-filters :is(.search:focus-within, select:focus) {
+  border-color: var(--accent);
+  box-shadow: none;
+}
+.principle-filters .search { flex: 1; color: var(--muted); }
+.principle-filters .search input { width: 100%; background: transparent; }
+.principle-filters select { max-width: 36%; text-overflow: ellipsis; }
+.principle-list { border-top: 1px solid var(--line); }
+.principle-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 24px;
+  align-items: center;
+  padding-inline: clamp(12px, 2.5cqw, 32px);
+  border-bottom: 1px solid var(--line);
+}
+.principle-row:has([aria-pressed=true]) {
+  background: var(--pale);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.principle-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  padding-block: 23px;
+}
+.principle-scene { font-size: 13px; color: var(--accent); }
+.principle-text strong {
+  font: 650 clamp(18px, 2.2cqw, 23px)/1.6 var(--paper-type);
+  letter-spacing: .02em;
+  text-wrap: pretty;
+}
+.principle-note {
+  font-weight: 400;
+  color: var(--muted);
+  line-height: 1.8;
+}
+.principle-actions { display: flex; gap: 16px; }
+.principle-actions button {
+  color: var(--muted);
+  min-height: 42px;
+  min-width: 42px;
+  font-size: 13px;
+}
+.principle-actions button:is(:hover, [aria-pressed=true]), .principle-text:hover { color: var(--accent); }
+@container (max-width: 590px) {
+  .principle-row { grid-template-columns: 1fr; gap: 0; padding-bottom: 5px; }
+  .principle-text { min-width: 0; padding-block: 16px 4px; }
+  .principle-actions { justify-content: flex-end; }
+  .principle-filters { gap: 6px; margin-bottom: 15px; }
+  .principle-filters .search input { font-size: 16px; }
+  .principle-filters select { padding-inline: 6px; }
+}
+@container (max-width: 370px) {
+  .principle-filters { display: grid; grid-template-columns: minmax(0,1fr); }
+  .principle-filters select { max-width: 100%; }
+}

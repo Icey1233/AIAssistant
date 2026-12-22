@@ -132,7 +132,8 @@ function quickCapture() {
 }
 function workEntry(kind, original, seed = {}) {
   const base = original || seed;
-  const title = { inbox: "随手记", knowledge: "技术问题", environment: "技术环境", template: "项目模板", release: "游戏版本" }[kind];
+  const personal = group === "personal";
+  const title = { inbox: "随手记", knowledge: personal ? "生活笔记" : "技术问题", environment: "技术环境", template: "项目模板", release: "游戏版本" }[kind];
   beginDialog(title, "保存", async (data) => {
     const project = projects.find((p) => p.id === (data.projectId ?? base.projectId ?? detailProject?.id));
     const entry = { ...base, ...data, kind, group: project?.group || base.group || scope.value, projectName: project?.title,
@@ -140,16 +141,27 @@ function workEntry(kind, original, seed = {}) {
     if (kind === "inbox") entry.title = entry.text.trim().split("\n")[0].slice(0, 80);
     if (kind === "release") entry.title = entry.version + " · " + entry.channel + " · " + entry.state;
     if (kind === "environment") entry.title = "Unity " + entry.unity + " · " + entry.platform;
-    await persist([entry]);
+    const changes = [entry];
+    if (seed.inboxId) {
+      const source = records.find(r => r.id === seed.inboxId);
+      if (!source) throw new Error("这条随手记已被处理。");
+      delete entry.inboxId;
+      changes.push({ ...source, removed: true, updated: Date.now() });
+    }
+    await persist(changes);
     if (kind === "inbox") mailTab = "notes";
-    refreshView();
+    if (seed.inboxId) location.hash = "knowledge";
+    else refreshView();
   });
-  if (kind === "inbox" || kind === "knowledge") {
+  if ((kind === "inbox" || kind === "knowledge") && (!personal || projects.length || base.projectId)) {
     field("projectId", "关联项目", [["", "未指定"], ...todoProjectOptions()], base.projectId || detailProject?.id, false, true);
   }
-  if (kind === "knowledge" || kind === "template") field("title", kind === "knowledge" ? "问题 / 现象" : "模板名称", "text", base.title, true, true);
-  if (kind === "knowledge") field("cause", "原因和复现条件", "textarea", base.cause, false, true);
+  if (kind === "knowledge") {
+    field("title", personal ? "标题" : "问题 / 现象", "text", base.title, true, true);
+    if (!personal || base.cause) field("cause", personal ? "背景" : "原因和复现条件", "textarea", base.cause, false, true);
+  }
   if (kind === "template") {
+    field("title", "模板名称", "text", base.title, true, true);
     field("step", "默认下一步", "text", base.step, false, true).maxLength = 160;
     field("children", "默认子项目（每行一个）", "textarea", base.children, false, true);
   }
@@ -166,21 +178,38 @@ function workEntry(kind, original, seed = {}) {
     field("packages", "包依赖", "textarea", base.packages, false, true);
   }
   const labels = { inbox: "快速记录", release: "更新说明", template: "默认备注", knowledge: "解决办法", environment: "构建配置与备注" };
-  field("text", labels[kind], "textarea", base.text, ["inbox", "knowledge"].includes(kind), true).rows = 5;
+  if (personal && kind === "knowledge") labels.knowledge = "笔记内容";
+  const content = field("text", labels[kind], "textarea", base.text, ["inbox", "knowledge"].includes(kind), true);
+  content.rows = 5;
   tagField(base);
   if (kind !== "template") attachments(base.files);
   recordDialog.showModal();
+  if (personal && kind === "inbox") content.focus();
 }
 function inboxActions(item, actions) {
-  for (const [kind, label] of [["todo", "待办"], ["logs", "日志"], ["feedback", "反馈"]]) {
+  const personal = group === "personal";
+  const targets = personal ? [["todo", "待办"], ["logs", "日记"], ["knowledge", "笔记"]] :
+    [["todo", "待办"], ["logs", "日志"], ["feedback", "反馈"]];
+  for (const [kind, label] of targets) {
     actions.append(button("转" + label, () => {
       drawer.close();
-      if (kind === "todo") return editTodo(null, item);
-      openEntry(kind, null, { group: item.group, projectId: item.projectId, title: item.title, text: item.text, files: item.files, tags: item.tags, inboxId: item.id });
+      const text = item.text || [item.title, item.note].filter(Boolean).join("\n");
+      if (kind === "todo") {
+        if (!personal) return editTodo(null, item);
+        return editTodo(null, { ...item, kind: "inbox", text: text === item.title ? "" : text, plan: today });
+      }
+      const seed = { group: item.group, projectId: item.projectId, title: item.title, text, files: item.files, tags: item.tags, inboxId: item.id };
+      if (kind === "knowledge") return workEntry(kind, null, seed);
+      if (personal) {
+        delete seed.title;
+        seed.day = item.day;
+      }
+      openEntry(kind, null, seed);
     }, "link-button"));
   }
 }
 function collection(kind) {
+  const personal = group === "personal";
   const input = el("input");
   input.type = "search";
   input.placeholder = "搜索内容、项目、文件名或标签";
@@ -188,14 +217,17 @@ function collection(kind) {
   input.oninput = () => {
     releaseUrls();
     list.replaceChildren();
-    for (const item of records.filter((r) => r.kind === kind && matchesQuery(r, input.value)).sort((a,b) => b.updated - a.updated)) {
-      const card = box(headingOf(item), el("small", "", [item.day, projectLabel(item), item.tags].filter(Boolean).join(" · ")));
+    const belongs = r => r.kind === kind || (personal && kind === "inbox" && r.kind === "life" && r.category === "note");
+    for (const item of records.filter(r => belongs(r) && matchesQuery(r, input.value)).sort((a,b) => b.updated - a.updated)) {
+      const project = personal && !item.projectId ? "" : projectLabel(item);
+      const card = box(headingOf(item), el("small", "", [item.day, project, item.section, item.tags].filter(Boolean).join(" · ")));
       if (item.cause) card.append(el("p", "body-text", item.cause));
-      if (item.text !== item.title) card.append(el("p", "body-text", item.text));
+      if (item.note) card.append(el("p", "body-text", item.note));
+      if (item.text && item.text !== item.title) card.append(el("p", "body-text", item.text));
       addAttachments(card, item.files);
       const actions = el("div", "entry-actions");
       if (kind === "inbox") inboxActions(item, actions);
-      actions.append(button("编辑", () => workEntry(kind, item)));
+      actions.append(button("编辑", () => item.kind === "life" ? lifeEdit(item) : workEntry(kind, item)));
       recordActions(actions, item);
       card.append(actions);
       list.append(card);

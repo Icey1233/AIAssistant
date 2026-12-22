@@ -6,6 +6,8 @@ const extraPages = {
   pantry: { render: renderPantry },
   packing: { render: renderPacking, add: () => lifeEdit({ category: "check" }) },
   shelf: { render: renderShelf, add: () => lifeEdit({ category: "book" }) },
+  principles: { render: renderPrinciples, add: addPrinciple },
+  routines: { render: renderRoutines, add: () => lifeEdit({ category: "routine" }) },
   today: { render: renderToday, add: quickCapture },
   inbox: { render: () => group === "personal" ? collection("inbox") : renderInbox(), add: quickCapture },
   calendar: { render: renderCalendar, add: () => editTodo() },
@@ -30,6 +32,12 @@ function renderNavigation() {
   const menu = $(".modules");
   menu.replaceChildren();
   menu.setAttribute("aria-label", personal ? "生活空间" : "项目工作区");
+  if (personal) {
+    const allPages = button("全部", lifeMenu, "life-menu-opener");
+    allPages.prepend(icon("grid"));
+    allPages.setAttribute("aria-label", "全部生活功能");
+    menu.append(allPages);
+  }
   for (const [heading, ...links] of personal ? lifeNavigation : navigation) {
     menu.append(el("small", "", heading));
     for (const [key, glyph, title, hint = "", action = ""] of links) {
@@ -89,7 +97,7 @@ function searchable(item) {
   const fields = ["title", "text", "name", "role", "phone", "description", "tags", "person", "projectName", "day",
     "type", "category", "basis", "at", "state", "version", "cause", "result", "next", "blocker", "step", "notes",
     "url", "platform", "device", "scene", "note", "channel", "hash", "unity", "sdk", "checklist", "packages",
-    "area", "place", "section", "time", "cycle", "marks"];
+    "area", "place", "section", "time", "cycle", "marks", "author"];
   return [...fields.map((key) => item[key]), item.completion?.text, ...(item.completion?.urls || []),
     ...(item.files || []).map((f) => f.name),
     ...(item.links || []).map((p) => p.title), ...Object.keys(item.metrics || {})].join(" ").toLowerCase();
@@ -145,6 +153,13 @@ function infoBlock(item, editable = false) {
     hash: "提交", unity: "Unity", sdk: "SDK", packages: "依赖", start: "开始", end: "截止", progress: "进度 (%)",
     checklist: "清单", contactName: "联系人", author: "作者", status: "项目状态", inherit: "适用于下级", exclude: "例外项目" };
   if (item.kind === "life") Object.assign(labels, { time: "时间", endTime: "结束", area: "空间", section: "分组", place: "位置", cycle: "周期", marks: "完成日期" });
+  if (item.kind === "life" && item.category === "book") {
+    block.append(el("strong", "", bookStatus(item)));
+    Object.assign(labels, { bookPage: "已读页数", bookPages: "总页数", note: "读书笔记" });
+  }
+  if (item.kind === "logs" && group === "personal") {
+    Object.assign(labels, { result: "开心的小事", blocker: "放不下的事", next: "明天想做的事" });
+  }
   for (const [key, label] of Object.entries(labels)) {
     let value = item[key];
     if (value == null || value === "" || (Array.isArray(value) && !value.length)) continue;
@@ -279,9 +294,15 @@ function globalSearch() {
 function quickCreate() {
   const grid = el("div", "stack");
   if (group === "personal") {
+    grid.classList.add("life-create");
+    grid.append(button("随手记", () => { drawer.close(); quickCapture(); }),
+      button("生活待办", () => { drawer.close(); editTodo(null, { plan: today }); }),
+      button("写日记", () => { drawer.close(); openEntry("logs"); }),
+      button("写笔记", () => { drawer.close(); workEntry("knowledge"); }));
     for (const category of ["routine", "chore", "buy", "stock", "check", "book", "rule"]) {
       grid.append(button(lifeCategories[category], () => { drawer.close(); lifeEdit({ category }); }));
     }
+    return showDrawer("快速创建", grid);
   }
   for (const [label, action] of [["随手记　⌘ /", quickCapture], ["待办", () => editTodo()], [sections.logs[0], () => openEntry("logs")],
     ["反馈", () => openEntry("feedback")], ["项目", () => edit()], ["知识", () => workEntry("knowledge")]]) {
