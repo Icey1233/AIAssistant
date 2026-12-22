@@ -46,6 +46,8 @@ function applySpace() {
   options(fields.group, [[group, groups[group]]], group);
   document.documentElement.dataset.space = group;
   const personal = group === "personal";
+  renderNavigation();
+  if (!personal) resetLifeView();
   const labels = { today: personal ? "生活手帐" : "今日工作台", calendar: personal ? "生活日历" : "工作日历",
     logs: personal ? "生活日志" : "工作日志", knowledge: personal ? "笔记库" : "技术知识库" };
   for (const [key, name] of Object.entries(labels)) {
@@ -102,6 +104,7 @@ const shortDay = (day) => Number(day.slice(5, 7)) + "月" + Number(day.slice(8))
 function goDay(day) {
   pickedDay = day === today ? "" : day;
   agendaTab = "focus";
+  if (section === "house") return renderHouse();
   renderToday();
 }
 

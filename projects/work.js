@@ -7,6 +7,7 @@ function dueDate(first) {
   return addDays(first, Math.min(Number(monthEnd(first).slice(-2)), submissionDay()) - 1);
 }
 function renderToday() {
+  if (group === "personal") return renderLife();
   const open = plannedTasks();
   const pending = records.filter(unresolved).sort((a,b) => b.updated - a.updated);
   const done = records.filter((r) => r.kind === "todo" && r.done && r.completed === today);
@@ -14,7 +15,7 @@ function renderToday() {
   const main = el("div", "agenda-main");
   const side = el("aside", "agenda-side");
   const image = el("img", "day-print");
-  image.src = group === "personal" ? "./lake.jpg" : "./morning.jpg";
+  image.src = "./morning.jpg";
   image.alt = "";
   const layout = el("div", "agenda");
   layout.append(main, side);
@@ -252,7 +253,16 @@ function monthEvents(first) {
       add(r.day, r.kind, types[r.kind], r);
     }
   }
-  const order = ["report", "due", "plan", "release", "feedback", "logs"];
+  if (group === "personal" && section === "calendar") {
+    const chores = lifeItems("chore");
+    for (let day = first; day <= monthEnd(first); day = addDays(day, 1)) {
+      const due = chores.filter(item => lifeDue(item, day));
+      if (!due.length) continue;
+      const left = due.filter(item=>!lifeMarked(item,day)).length;
+      add(day, "house", "家务", { title: left ? left + " 项待办" : "已完成", done: !left });
+    }
+  }
+  const order = ["report", "due", "plan", "house", "release", "feedback", "logs"];
   for (const events of days.values()) {
     events.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   }
@@ -263,6 +273,13 @@ function calendarEvent(event, day, full = false) {
   const { kind, label, item } = event;
   const title = item ? headingOf(item) : "提交上月月报";
   const control = button("", () => {
+    if (kind === "house") {
+      drawer.close();
+      pickedDay = day === today ? "" : day;
+      houseFilter = "今天";
+      location.hash = "house";
+      return;
+    }
     if (item) return preview(item);
     drawer.close();
     period = "month";

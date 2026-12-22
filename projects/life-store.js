@@ -1,0 +1,167 @@
+"use strict";
+
+const lifeCategories = {
+  routine: "每日节奏", check: "随身清单", chore: "周期家务", stock: "物品",
+  buy: "待买", book: "书单", rule: "生活守则", note: "随记",
+};
+const lifeCycles = ["每日", "每周", "周末", "单周", "双周", "每月", "每月1号", "首个周末",
+  "每季度", "每半年", "每年", "每两年", "手动"];
+const lifeTextFields = ["area", "section", "place", "note", "related", "time", "endTime"];
+const lifeEditableFields = ["title", ...lifeTextFields, "cycle", "weekday", "checked", "marks", "order"];
+
+function lifeValues(row) {
+  const values = {};
+  for (const key of lifeEditableFields) {
+    if (row[key] !== undefined) values[key] = row[key];
+  }
+  return values;
+}
+
+function validateLife(item) {
+  if (item.group !== "personal" || typeof item.category !== "string" || !Object.hasOwn(lifeCategories, item.category) ||
+      typeof item.title !== "string" || !item.title.trim()) throw new Error("请检查生活记录的归属、分类和名称。");
+  for (const key of [...lifeTextFields, "sourceKey", "stockId"]) {
+    if (item[key] !== undefined && typeof item[key] !== "string") throw new Error("生活记录的文字格式有误。");
+  }
+  if ((item.checked !== undefined && typeof item.checked !== "boolean") ||
+      (item.order !== undefined && !Number.isFinite(item.order)) ||
+      (item.marks !== undefined && (!Array.isArray(item.marks) || !item.marks.every(validDay)))) {
+    throw new Error("请检查生活记录的勾选状态、顺序或打卡日期。");
+  }
+  if (item.cycle !== undefined && !lifeCycles.includes(item.cycle)) throw new Error("请选择重复周期。");
+  if (item.weekday !== undefined && (!Number.isInteger(item.weekday) || item.weekday < 0 || item.weekday > 7)) {
+    throw new Error("请选择有效的星期。");
+  }
+  for (const time of [item.time, item.endTime]) {
+    if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error("请使用 24 小时制填写时间。");
+  }
+  if (item.time && item.endTime && item.time >= item.endTime) throw new Error("结束时间应晚于开始时间，跨天请分两段记录。");
+}
+
+function requireLifeSpace() {
+  if (group !== "personal") throw new Error("请在生活空间操作。");
+}
+
+function newLifeRecord(data, id = crypto.randomUUID()) {
+  const item = { ...data, id, kind: "life", group: "personal", day: today, updated: Date.now(), files: [] };
+  if (item.order === undefined) item.order = item.updated;
+  if (!item.cycle && ["routine", "check", "chore"].includes(item.category)) {
+    item.cycle = item.category === "chore" ? "每周" : "每日";
+  }
+  validateLife(item);
+  return item;
+}
+
+async function lifeImport(list) {
+  requireLifeSpace();
+  if (!Array.isArray(list)) throw new Error("需要一组生活记录。");
+  // Stable IDs also deduplicate independent imports when two devices next sync.
+  const ids = new Set(allRecords.map((r) => r.id));
+  const known = new Set(allRecords.filter((r) => r.kind === "life").map((r) => r.sourceKey));
+  const batch = [];
+  for (const row of list) {
+    if (typeof row?.sourceKey !== "string" || !row.sourceKey.trim()) throw new Error("缺少生活记录的来源编号。");
+    const sourceKey = row.sourceKey.trim();
+    const id = "life:source:" + sourceKey;
+    if (ids.has(id) || known.has(sourceKey)) continue;
+    const data = { ...lifeValues(row), category: row.category, sourceKey };
+    batch.push(newLifeRecord(data, id));
+    known.add(sourceKey);
+  }
+  if (batch.length) await persist(batch);
+  return batch.length;
+}
+
+async function lifeUpdate(item, patch = {}) {
+  requireLifeSpace();
+  let next;
+  if (item.id) {
+    const current = records.find((r) => r.kind === "life" && r.id === item.id);
+    if (!current || current.updated !== item.updated) throw new Error("记录已变动，请重新打开后修改。");
+    next = { ...current, ...lifeValues(patch), updated: Math.max(Date.now(), current.updated + 1) };
+    validateLife(next);
+    if (next.stockId && !next.checked && records.some((other) =>
+      other.kind === "life" && other.stockId === next.stockId && other.id !== next.id && !other.checked)) {
+      throw new Error("这件物品已经在待买清单里。");
+    }
+  } else {
+    next = newLifeRecord({ ...lifeValues(item), ...lifeValues(patch), category: item.category || patch.category });
+  }
+  await persist([next]);
+  refreshView();
+  return next;
+}
+
+async function lifeBuy(item) {
+  requireLifeSpace();
+  const stock = records.find((r) => r.kind === "life" && r.category === "stock" && r.id === item.id);
+  if (!stock) throw new Error("请重新选择物品。");
+  const linked = storedRecords.filter((r) => r.kind === "life" && r.category === "buy" && r.stockId === stock.id);
+  const pending = linked.find((r) => !r.checked && !r.removed);
+  if (pending) return pending;
+  // Keep earlier shopping history and give concurrent additions the same ID.
+  let serial = linked.length;
+  const prefix = "life:buy:" + stock.id + ":";
+  while (linked.some((r) => r.id === prefix + serial)) serial++;
+  const next = newLifeRecord({
+    category: "buy", title: stock.title, stockId: stock.id, area: stock.area, section: stock.section, checked: false,
+  }, prefix + serial);
+  await persist([next]);
+  refreshView();
+  return next;
+}
+
+function lifeEdit(item = { category: "note" }) {
+  requireLifeSpace();
+  const category = item.category;
+  const name = lifeCategories[category];
+  beginDialog((item.id ? "编辑" : "新增") + name, "保存", async (data) => {
+    data.title = data.title.trim();
+    if (scheduled) data.weekday = Number(data.weekday || 0);
+    if (checked) data.checked = checked.checked;
+    await lifeUpdate(item, data);
+  });
+  field("title", "名称", "text", item.title, true, true);
+  const scheduled = ["routine", "chore", "check"].includes(category);
+  if (category === "stock" || category === "buy") {
+    field("area", "房间", "text", item.area);
+    if (category === "stock") field("place", "存放位置", "text", item.place);
+  }
+  const section = field("section", category === "check" ? "清单名称" : "分组", "text", item.section, category === "check", true);
+  const names = new Set(records.filter((r) => r.kind === "life" && r.category === category && r.section).map((r) => r.section));
+  if (names.size) {
+    const list = el("datalist");
+    list.id = "life-sections";
+    for (const value of names) list.append(new Option(value, value));
+    section.setAttribute("list", list.id);
+    recordFields.append(list);
+  }
+  if (scheduled) {
+    const cycle = field("cycle", "重复周期", lifeCycles, item.cycle || (category === "chore" ? "每周" : "每日"));
+    const days = [["0", "不限"], ...Array.from("一二三四五六日", (d, i) => [String(i + 1), "周" + d])];
+    const weekday = field("weekday", "指定星期", days, String(item.weekday || 0));
+    cycle.onchange = () => {
+      weekday.disabled = !["每周", "单周", "双周"].includes(cycle.value);
+      if (weekday.disabled) weekday.value = "0";
+    };
+    cycle.onchange();
+    if (category !== "check") {
+      field("time", "开始时间", "time", item.time);
+      field("endTime", "结束时间", "time", item.endTime);
+      const related = records.filter((r) => r.kind === "life" && r.category === "check").map((r) => r.section);
+      const choices = [...new Set([...related, item.related].filter(Boolean))];
+      if (choices.length) field("related", "关联清单", [["", "无"], ...choices], item.related, false, true);
+    }
+  }
+  field("note", "备注", "textarea", item.note, false, true);
+  const state = { stock: "已核对", buy: "已买到", book: "已读完" }[category];
+  const checked = state && field("checked", state, "checkbox", item.checked, false, true);
+  if (item.id) {
+    const remove = button("移入回收站", async () => {
+      await trash(item);
+      if (!records.some((r) => r.id === item.id)) recordDialog.close();
+    }, "danger-link");
+    recordFields.append(remove);
+  }
+  recordDialog.showModal();
+}

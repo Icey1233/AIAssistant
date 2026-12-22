@@ -3,6 +3,11 @@
 // Build a separate, readable projection. Never serialize a stored object or an attachment to the model.
 function assistantExcerpt(item) {
   const content = [types[item.kind] || "项目"];
+  if (item.kind === "life") {
+    content.push(lifeCategories[item.category], item.area, item.section, item.place, item.cycle);
+    if (item.cycle) content.push(lifeMarked(item,today) ? "本期已勾选" : "尚未勾选");
+    if (item.category === "buy") content.push(item.checked ? "已买到" : "待购买");
+  }
   if (item.projectId) content.push(projectLabel(item));
   if (item.kind === "todo") {
     content.push(...item.links.map((link) => projects.find((p) => p.id === link.id)?.title).filter(Boolean),
@@ -16,6 +21,7 @@ function assistantExcerpt(item) {
   }
   for (const key of ["day", "type", "title", "description", "step", "source", "person", "text",
     "result", "next", "blocker", "basis", "cause", "time", "version", "device", "platform", "scene", "note"]) {
+    if (item.kind === "life" && key === "day") continue;
     if (typeof item[key] === "string") content.push(item[key]);
   }
   if (item.kind === "sample") {
@@ -27,6 +33,7 @@ function assistantExcerpt(item) {
 
 function assistantMaterials(question, project, intent) {
   const allowed = ["todo", "logs", "feedback", "archive", "knowledge", "sample", "release", "commit", "inbox", "follow"];
+  if (group === "personal") allowed.push("life");
   const ids = project && projectBranchIds(project.id);
   const words = question.toLowerCase().match(/[a-z0-9_.-]+/g) || [];
   const pairs = [...question.toLowerCase().matchAll(/(?=([\u4e00-\u9fff]{2}))/g)].map((match) => match[1]);
@@ -45,7 +52,13 @@ function assistantMaterials(question, project, intent) {
     let score = hits * 10;
     if (intent) {
       score = 0;
-      if (item.kind === "todo") {
+      if (item.kind === "life") {
+        if (intent === "wrap" && item.marks?.includes(today)) score = 85;
+        else if (item.category === "chore" && lifeDue(item,today) && !lifeMarked(item,today)) score = 70;
+        else if (item.category === "buy" && !item.checked) score = 45;
+        else if (item.category === "routine" && intent === "plan" && lifeDue(item,today) &&
+                 !lifeMarked(item,today) && item.time >= new Date().toTimeString().slice(0,5)) score = 55;
+      } else if (item.kind === "todo") {
         if (item.done && item.completed === today && intent === "wrap") score = 110;
         if (!item.done && taskRank(item) < 5) score = 100 - taskRank(item) * 10;
       } else if (unresolved(item)) score = 75;
@@ -54,6 +67,9 @@ function assistantMaterials(question, project, intent) {
       else if (item.day === today && ["commit", "follow", "release", "sample", "feedback", "inbox"].includes(item.kind)) score = 55;
       else if (item.kind === "archive" && item.type === "硬性约束") score = 30;
     } else {
+      if (item.kind === "life" && question.includes(item.title)) score += 50;
+      if (/买|补货/.test(question) && item.category === "buy" && !item.checked) score += 25;
+      if (/家务|打扫/.test(question) && item.category === "chore" && lifeDue(item,today)) score += 20;
       if (project && item.kind === "archive") score += 12;
       if (/待办|任务|优先|今天/.test(question) && item.kind === "todo" && !item.done) score += 18 - taskRank(item);
       if (/跟进|反馈|卡点/.test(question) && unresolved(item)) score += 18;

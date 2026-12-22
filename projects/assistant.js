@@ -354,6 +354,9 @@ function setupAssistant() {
       mode = "chat";
       input.value = action === "plan" ? "根据当前资料安排今天最重要的三件事，说明顺序、卡点和第一步。已过期的事项单独标出。" :
         "根据今天的记录复盘，列出完成结果、阻塞、需跟进的人和明天第一步。待处理的事不能写成已完成。";
+      if (group === "personal") input.value = action === "plan" ?
+        "按今天的节奏只挑一件现在最值得做的事，顺路能一起办的采购和家务合并说。给休息留时间。" :
+        "用两三句话回看今天做过的事，再挑一件值得为明天提前准备的小事。没有打卡不代表没有做，别把日常习惯累积为欠账。";
       update();
       if (aiConnection().endpoint) handle(false);
       else input.focus();

@@ -2,8 +2,12 @@
 
 const drawer = $("#drawer");
 const extraPages = {
+  house: { render: renderHouse, add: () => lifeEdit({ category: "chore" }) },
+  pantry: { render: renderPantry },
+  packing: { render: renderPacking, add: () => lifeEdit({ category: "check" }) },
+  shelf: { render: renderShelf, add: () => lifeEdit({ category: "book" }) },
   today: { render: renderToday, add: quickCapture },
-  inbox: { render: renderInbox, add: quickCapture },
+  inbox: { render: () => group === "personal" ? collection("inbox") : renderInbox(), add: quickCapture },
   calendar: { render: renderCalendar, add: () => editTodo() },
   sop: { render: renderSops, add: () => editSop() },
   knowledge: { render: () => collection("knowledge"), add: () => workEntry("knowledge") },
@@ -21,17 +25,24 @@ const navigation = [
   ["资料", ["resources", "globe"], ["contacts", "person"], ["files", "folder", "附件中心"], ["trash", "archive", "回收站"], ["settings", "device", "偏好与连接"]],
 ];
 
-for (const [groupName, ...links] of navigation) {
-  $(".modules").append(el("small", "", groupName));
-  for (const [key, glyph, title, hint = "", action = ""] of links) {
-    if (extraPages[key]) sections[key] = [title, hint, action];
-    const link = el("a", "", title || sections[key][0]);
-    link.href = "#" + key;
-    link.prepend(icon(glyph));
-    $(".modules").append(link);
+function renderNavigation() {
+  const personal = group === "personal";
+  const menu = $(".modules");
+  menu.replaceChildren();
+  menu.setAttribute("aria-label", personal ? "生活空间" : "项目工作区");
+  for (const [heading, ...links] of personal ? lifeNavigation : navigation) {
+    menu.append(el("small", "", heading));
+    for (const [key, glyph, title, hint = "", action = ""] of links) {
+      if (extraPages[key] && title) sections[key] = [title, hint, action];
+      const link = el("a", "", title || sections[key][0]);
+      link.href = "#" + key;
+      link.prepend(icon(glyph));
+      menu.append(link);
+    }
   }
 }
 const types = {
+  life: "生活",
   sop: "SOP",
   todo: "待办", contact: "同事", release: "版本", environment: "技术环境", commit: "Git 提交",
   report: "报告", follow: "反馈进展", retire: "失效", document: "文档", sample: "性能测试", resource: "资源",
@@ -77,7 +88,8 @@ function headingOf(item) {
 function searchable(item) {
   const fields = ["title", "text", "name", "role", "phone", "description", "tags", "person", "projectName", "day",
     "type", "category", "basis", "at", "state", "version", "cause", "result", "next", "blocker", "step", "notes",
-    "url", "platform", "device", "scene", "note", "channel", "hash", "unity", "sdk", "checklist", "packages"];
+    "url", "platform", "device", "scene", "note", "channel", "hash", "unity", "sdk", "checklist", "packages",
+    "area", "place", "section", "time", "cycle", "marks"];
   return [...fields.map((key) => item[key]), item.completion?.text, ...(item.completion?.urls || []),
     ...(item.files || []).map((f) => f.name),
     ...(item.links || []).map((p) => p.title), ...Object.keys(item.metrics || {})].join(" ").toLowerCase();
@@ -90,8 +102,9 @@ function summaryRow(item, action = () => preview(item)) {
   const row = button("", action, "summary-row");
   row.title = headingOf(item);
   const label = item.kind === "todo" ? item.priority + " · " + todoState(item) : types[item.kind] || "项目";
-  const meta = [item.due || item.day || item.end || item.start, item.projectId && projectLabel(item), item.tags].filter(Boolean);
-  row.append(el("span", "pill", label), el("strong", "", headingOf(item)), el("small", "", meta.join(" · ")), icon("right"));
+  const meta = item.kind === "life" ? [item.area, item.section, item.place, item.time].filter(Boolean) :
+    [item.due || item.day || item.end || item.start, item.projectId && projectLabel(item), item.tags].filter(Boolean);
+  row.append(el("span", "pill", item.kind === "life" ? lifeCategories[item.category] : label), el("strong", "", headingOf(item)), el("small", "", meta.join(" · ")), icon("right"));
   return row;
 }
 function listPanel(title, items, empty = "暂无记录") {
@@ -131,10 +144,12 @@ function infoBlock(item, editable = false) {
     scene: "场景", platform: "平台", note: "说明", notes: "备注", category: "分类", url: "链接", cause: "原因",
     hash: "提交", unity: "Unity", sdk: "SDK", packages: "依赖", start: "开始", end: "截止", progress: "进度 (%)",
     checklist: "清单", contactName: "联系人", author: "作者", status: "项目状态", inherit: "适用于下级", exclude: "例外项目" };
+  if (item.kind === "life") Object.assign(labels, { time: "时间", endTime: "结束", area: "空间", section: "分组", place: "位置", cycle: "周期", marks: "完成日期" });
   for (const [key, label] of Object.entries(labels)) {
     let value = item[key];
     if (value == null || value === "" || (Array.isArray(value) && !value.length)) continue;
     if (key === "inherit") value = value ? "是" : "否";
+    if (item.kind === "life" && key === "category") value = lifeCategories[value];
     if (key === "status") value = statuses[value];
     if (key === "exclude") value = value.map((id) => projects.find((p) => p.id === id)?.title || id);
     block.append(el("p", "body-text", label + "　" + (Array.isArray(value) ? value.join("\n") : value)));
@@ -173,6 +188,7 @@ function preview(item) {
   }
   if (item.kind === "follow") action("编辑进展", () => openEntry("follow", item));
   if (item.kind === "todo") action("编辑", () => editTodo(item));
+  if (item.kind === "life") action("编辑", () => lifeEdit(item));
   if (item.kind === "contact") action("编辑", () => editContact(item));
   if (item.kind === "inbox") inboxActions(item, actions);
   if (item.kind === "commit") action("记日志", () => commitLog(item));
@@ -238,7 +254,7 @@ function recycleBin() {
 function globalSearch() {
   const input = el("input");
   input.type = "search";
-  input.placeholder = "搜索项目、记录、同事、标签与文件名";
+  input.placeholder = group === "personal" ? "搜索物品、存放位置、清单、书名或记录" : "搜索项目、记录、同事、标签与文件名";
   const list = el("div", "stack");
   const items = [...projects, ...records.filter((r) => types[r.kind])].sort((a,b) => b.updated - a.updated);
   input.oninput = () => {
@@ -262,6 +278,11 @@ function globalSearch() {
 }
 function quickCreate() {
   const grid = el("div", "stack");
+  if (group === "personal") {
+    for (const category of ["routine", "chore", "buy", "stock", "check", "book", "rule"]) {
+      grid.append(button(lifeCategories[category], () => { drawer.close(); lifeEdit({ category }); }));
+    }
+  }
   for (const [label, action] of [["随手记　⌘ /", quickCapture], ["待办", () => editTodo()], [sections.logs[0], () => openEntry("logs")],
     ["反馈", () => openEntry("feedback")], ["项目", () => edit()], ["知识", () => workEntry("knowledge")]]) {
     grid.append(button(label, () => { drawer.close(); action(); }));

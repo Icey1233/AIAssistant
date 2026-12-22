@@ -34,7 +34,7 @@ function setRecords(entries) {
     (r.group === "personal" || r.links?.some((link) => personalIds.has(link.id)))).map((r) => r.id));
   allRecords = entries.map((r) => {
     const item = r.snapshot || r;
-    const privateItem = item.group === "personal" || privateTodos.has(item.id) || privateTodos.has(item.todoId) ||
+    const privateItem = item.kind === "life" || item.group === "personal" || privateTodos.has(item.id) || privateTodos.has(item.todoId) ||
       personalIds.has(item.projectId) || item.links?.some((link) => personalIds.has(link.id));
     if (!privateItem || (r.group === "personal" && item.group === "personal")) return r;
     const entry = { ...r, group: "personal" };
@@ -160,10 +160,11 @@ function decodeRecords(items) {
   const ids = new Set();
   return items.map((entry) => {
     if (typeof entry.id !== "string" || !entry.id || ids.has(entry.id) ||
-        !["logs", "feedback", "follow", "archive", "retire", "report", "settings", "document", "metrics", "sample", "resource", "contact", "todo", "revision", "inbox", "knowledge", "release", "environment", "template", "commit", "reportTemplate", "sop"].includes(entry.kind) ||
+        !["logs", "feedback", "follow", "archive", "retire", "report", "settings", "document", "metrics", "sample", "resource", "contact", "todo", "revision", "inbox", "knowledge", "release", "environment", "template", "commit", "reportTemplate", "sop", "life"].includes(entry.kind) ||
         !Object.hasOwn(groups, entry.group) || !Number.isSafeInteger(entry.updated) ||
         !validDay(entry.day) || !Array.isArray(entry.files)) throw new Error("记录格式错误");
     ids.add(entry.id);
+    if (entry.kind === "life") validateLife(entry);
     if (entry.kind === "settings" && (!Number.isInteger(entry.dueDay) || entry.dueDay < 1 || entry.dueDay > 31)) {
       throw new Error("提交日无效");
     }
@@ -209,6 +210,7 @@ function sampleRecords() {
   });
   return [
     issue,
+    ...sampleLife(),
     ...[["小林", "系统策划"], ["小周", "投放"], ["小陈", "测试"], ["小苏", "美术"]].map(([name, role]) => ({
       id: crypto.randomUUID(), kind: "contact", group: "company", name, role, phone: "", day: today, updated: Date.now(),
     })),
@@ -276,7 +278,8 @@ function resetFilters() {
 }
 
 function showSection() {
-  const next = location.hash.slice(1) || "today";
+  const requested = location.hash.slice(1) || "today";
+  const next = group !== "personal" && lifePages.includes(requested) ? "today" : requested;
   if (drawer.open) drawer.close();
   releaseUrls();
   const previous = detailProject;
@@ -468,12 +471,16 @@ function entryCard(r) {
       actions.append(button("标记失效", () => openEntry("retire", r)));
     }
   } else {
-    header.append(el("span", "status " + (r.include ? "done" : ""), r.include ? "用于报告" : "仅日志"));
+    const label = group === "personal" ? "用于生活回顾" : "用于报告";
+    header.append(el("span", "status " + (r.include ? "done" : ""), r.include ? label : "仅日志"));
     actions.append(button("编辑日志", () => openEntry("logs", r)));
   }
   card.append(header, el("h2", "", r.title || r.text));
   if (r.title) card.append(el("p", "body-text", r.text));
-  for (const [label, value] of [["结果", r.result], ["卡点", r.blocker], ["下一步", r.next], ["依据", r.basis]]) {
+  const fields = group === "personal" && r.kind === "logs"
+    ? [["开心的小事", r.result], ["放不下的事", r.blocker], ["明天想做的事", r.next]]
+    : [["结果", r.result], ["卡点", r.blocker], ["下一步", r.next], ["依据", r.basis]];
+  for (const [label, value] of fields) {
     if (value) card.append(el("p", "body-text", label + " · " + value));
   }
   if (r.tags) header.append(el("span", "pill", r.tags));
@@ -750,7 +757,13 @@ function openEntry(kind, original, seed = {}) {
     if (fromFeedback || (detailProject && !editingFeedback) || seed.commitId) project.disabled = true;
   }
   field("day", kind === "feedback" ? "收到日期" : "日期", "date", base.day || today, true, log || doc || kind === "retire");
-  if (log) {
+  if (log && group === "personal") {
+    field("text", "今天想记住什么", "textarea", base.text || "", true, true).rows = 5;
+    field("result", "开心的小事", "text", base.result, false, true);
+    field("blocker", "放不下的事", "text", base.blocker);
+    field("next", "明天想做的事", "text", base.next);
+    field("include", "用于生活回顾", "checkbox", base.include ?? true, false, true);
+  } else if (log) {
     field("text", "今天做了什么", "textarea", base.text || "", true, true);
     field("result", "结果或数据", "text", base.result, false, true);
     field("blocker", "卡点", "text", base.blocker);
