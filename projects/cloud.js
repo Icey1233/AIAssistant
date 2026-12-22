@@ -5,6 +5,7 @@
 const cloudRoot = "aiassistant/v1/";
 const cloudEndpoint = "https://aiassistant-sts-velksvyxre.cn-beijing.fcapp.run/";
 const cloudSessionKey = "oss-connection";
+const cloudDeviceEvent = storageKey + ".connectionChanged";
 let cloudSession;
 let cloudTimer;
 let cloudStatus = "尚未连接";
@@ -68,7 +69,7 @@ async function cloudDecrypt(key, path, bytes) {
       name: "AES-GCM", iv: bytes.slice(0, 12), additionalData: encoder.encode(path),
     }, key, bytes.slice(12));
   } catch {
-    throw new Error("解密失败，请检查两端同步口令是否相同，或确认云端文件完整。");
+    throw new Error("无法解锁云端资料，请检查原来的同步口令或云端文件。");
   }
 }
 
@@ -303,17 +304,15 @@ function scheduleCloudSync() {
   }, 2500);
 }
 
-async function initCloudSync() {
-  if (demo || location.protocol !== "https:") return;
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) scheduleCloudSync();
-  });
-  window.addEventListener("online", scheduleCloudSync);
+async function restoreCloudDevice() {
+  const revision = preference("connectionChanged", "");
   try {
     const saved = await directoryHandle(undefined, cloudSessionKey);
     if (!saved || cloudSession) return;
     const bytes = await cloudDecrypt(saved.key, saved.endpoint, await saved.sealed.arrayBuffer());
-    cloudSession = { ...saved, token: new TextDecoder().decode(bytes), cache: new Map() };
+    if (cloudSession || revision !== preference("connectionChanged", "")) return;
+    cloudSession = { ...saved, trusted: true, token: new TextDecoder().decode(bytes), cache: new Map() };
+    if (recordDialog.open && $("#pairing-file")) recordDialog.close();
     resetMail();
     if (section === "settings") preferences();
     await syncCloud();
@@ -322,34 +321,91 @@ async function initCloudSync() {
   }
 }
 
+function initCloudSync() {
+  if (demo || location.protocol !== "https:") return;
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) scheduleCloudSync();
+  });
+  window.addEventListener("online", scheduleCloudSync);
+  window.addEventListener("storage", (event) => {
+    if (event.key !== cloudDeviceEvent) return;
+    clearCloudDevice();
+    restoreCloudDevice();
+  });
+  return restoreCloudDevice();
+}
+
+function clearCloudDevice() {
+  cloudSession = null;
+  clearTimeout(cloudTimer);
+  resetMail();
+  setCloudStatus("尚未连接");
+  if (section === "settings") preferences();
+}
+
+async function rememberCloudDevice(session) {
+  const { endpoint, id, key, token } = session;
+  const sealed = await cloudEncrypt(key, endpoint, encoder.encode(token));
+  await directoryHandle({ endpoint, id, key, sealed }, cloudSessionKey);
+  session.trusted = true;
+  remember("connectionChanged", crypto.randomUUID());
+}
+
 function configureCloud() {
-  beginDialog("连接阿里云 OSS", "配对并同步", async (data) => {
+  const rememberLabel = "连接并记住此设备";
+  beginDialog("连接我的小助手", rememberLabel, async (data) => {
+    if (cloudSession) return;
     const url = new URL(data.endpoint);
     if (url.protocol !== "https:" || url.username || url.password || url.hash || url.search) throw new Error("填写有效的 HTTPS 函数地址。");
-    const session = { id: preference("cloudDevice", crypto.randomUUID()), endpoint: url.href, token: data.token.trim(), cache: new Map() };
+    let token = data.token?.trim();
+    if (!file.disabled) {
+      const selected = file.files[0];
+      if (!selected || selected.size > 128) throw new Error("请选择小助手的「配对密钥.txt」。");
+      token = (await selected.text()).trim();
+    }
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error("请检查小助手的配对文件或密钥。");
+    const session = { id: preference("cloudDevice", crypto.randomUUID()), endpoint: url.href, token, cache: new Map() };
     try {
       session.key = await unlockCloud(session, data.phrase);
       if (!recordDialog.open || !recordFields.contains(phrase)) return false;
-      if (data.trust) {
-        const sealed = await cloudEncrypt(session.key, session.endpoint, encoder.encode(session.token));
-        await directoryHandle({ endpoint: session.endpoint, id: session.id, key: session.key, sealed }, cloudSessionKey);
-      } else await directoryHandle(null, cloudSessionKey);
+      if (!data.temporary) await rememberCloudDevice(session);
     } catch (error) {
       throw new Error(cloudError(error));
     }
     remember("cloudDevice", session.id);
     cloudSession = session;
+    setCloudStatus("已连接，正在准备同步");
     resetMail();
-    preferences();
+    if (section === "settings") preferences();
     scheduleCloudSync();
   });
-  recordFields.append(el("p", "full", "同步工作和生活两个空间的项目、记录、附件和历史，含已存账号与密码。首次连接会建立加密目录，其他设备请填写相同的口令。"));
-  field("endpoint", "签发函数 HTTPS 地址", "url", cloudEndpoint, true, true);
-  field("token", "配对密钥", "password", "", true, true).autocomplete = "off";
-  const phrase = field("phrase", "同步口令（自行设定，丢失无法找回）", "password", "", true, true);
-  phrase.autocomplete = "new-password";
+  const file = field("pairing", "选择或拖入「配对密钥.txt」", "file", "", true, true);
+  file.id = "pairing-file";
+  file.accept = ".txt";
+  const token = field("token", "粘贴小助手配对密钥", "password", "", false, true);
+  token.autocomplete = "off";
+  token.disabled = token.parentElement.hidden = true;
+  const mode = button("改用粘贴", () => {
+    file.disabled = file.parentElement.hidden = !file.disabled;
+    token.disabled = token.parentElement.hidden = !file.disabled;
+    token.required = file.disabled;
+    mode.textContent = file.disabled ? "改用文件" : "改用粘贴";
+    (file.disabled ? token : file).focus();
+  }, "link-button full");
+  recordFields.append(mode);
+  const phrase = field("phrase", "小助手同步口令", "password", "", true, true);
+  phrase.placeholder = "已有资料请填原口令，首次使用请设至少 10 位";
+  phrase.autocomplete = "off";
   phrase.minLength = 10;
-  field("trust", "在这台私人设备保留解锁能力，下次打开自动同步", "checkbox", false, false, true);
+  recordFields.append(el("small", "full", "记住后，使用此浏览器的人可以打开工作和生活资料、保存的密码及邮箱。"));
+  const temporary = field("temporary", "公共电脑，仅本次连接", "checkbox", false, false, true);
+  temporary.onchange = () => {
+    recordForm.querySelector('[type="submit"]').textContent = temporary.checked ? "仅本次连接" : rememberLabel;
+  };
+  const advanced = el("details", "full");
+  const endpoint = field("endpoint", "签发函数 HTTPS 地址", "url", cloudEndpoint, true, true);
+  advanced.append(el("summary", "", "高级设置"), endpoint.parentElement);
+  recordFields.append(advanced);
   recordDialog.showModal();
 }
 
@@ -357,7 +413,7 @@ function cloudPanel() {
   const status = el("p", "", cloudStatus);
   status.id = "cloud-status";
   status.setAttribute("role", "status");
-  const panel = box("设备同步", el("small", "", "私有 OSS · 北京 · super-auto / aiassistant"), status);
+  const panel = box("设备同步", status);
   if (location.protocol !== "https:") {
     const link = el("a", "link-button", "打开在线版");
     link.href = "https://icey1233.github.io/AIAssistant/projects/#settings";
@@ -366,14 +422,19 @@ function cloudPanel() {
     panel.append(el("p", "", "请在在线版连接。首次迁移可在这里导出加密备份，再到在线版导入。"), link);
   } else if (!cloudSession) panel.append(button("连接设备", configureCloud, "link-button"));
   else {
+    if (!cloudSession.trusted) panel.append(button("记住这台私人设备", async () => {
+      try {
+        await rememberCloudDevice(cloudSession);
+        if (section === "settings") preferences();
+      } catch { setCloudStatus("无法记住设备，请检查浏览器存储权限。"); }
+    }, "link-button"));
     panel.append(button("立即同步", syncCloud, "link-button"), button("断开此设备", async () => {
       try {
-        await directoryHandle(null, cloudSessionKey);
-        cloudSession = null;
-        resetMail();
-        clearTimeout(cloudTimer);
-        setCloudStatus("尚未连接");
-        preferences();
+        if (cloudSession.trusted) {
+          await directoryHandle(null, cloudSessionKey);
+          remember("connectionChanged", crypto.randomUUID());
+        }
+        clearCloudDevice();
       } catch { setCloudStatus("无法清除连接，请检查浏览器存储权限。"); }
     }));
   }

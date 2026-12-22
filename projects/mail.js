@@ -342,10 +342,14 @@ function paintMail() {
   sync.textContent = mailBusy.size ? "同步中…" : "立即同步";
   const status = $("#mail-status");
   if (!cloudSession) {
-    status.textContent = "连接设备后可同步 QQ 邮箱、Gmail 和飞书邮箱";
-    const link = el("a", "link-button", "连接设备");
-    link.href = "#settings";
-    accounts.append(link);
+    status.textContent = "先连接小助手，再添加邮箱";
+    if (location.protocol === "https:") {
+      accounts.append(button("连接设备", configureCloud, "link-button"));
+    } else {
+      const link = el("a", "link-button", "打开在线收件箱");
+      link.href = "https://icey1233.github.io/AIAssistant/projects/#inbox";
+      accounts.append(link);
+    }
   } else {
     if (!navigator.onLine) status.textContent = "已离线，联网后自动检查";
     else if (mailBusy.size) status.textContent = "正在检查邮箱";
