@@ -13,6 +13,7 @@ async function syncReminderCounts() {
   if (!codexSession) reminderStatus = "连接本机 Codex 后同步数量";
   else {
     const counts = { company: 0, personal: 0, feedback: 0, finished: 0, personalFinished: 0 };
+    counts.workdayOverrides = {};
     const latest = new Map();
     for (const item of allRecords) {
       if (item.removed || item.kind !== "follow") continue;
@@ -21,6 +22,9 @@ async function syncReminderCounts() {
     }
     for (const item of allRecords) {
       if (item.removed) continue;
+      if (item.kind === "lifeDay" && item.day >= today && item.mode) {
+        counts.workdayOverrides[item.day] = item.mode !== "休息日";
+      }
       if (item.kind === "todo") {
         if (!item.done) counts[item.group]++;
         else if (item.completed === today) counts[item.group === "company" ? "finished" : "personalFinished"]++;
@@ -108,6 +112,7 @@ function goDay(day) {
   if (group === "personal") lifeChoice = "";
   agendaTab = "focus";
   if (section === "house") return renderHouse();
+  if (section === "routines") return renderRoutines();
   renderToday();
 }
 

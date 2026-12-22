@@ -1,5 +1,5 @@
 """Local-only daily reminders. launchd runs the installed copy without the model service."""
-from datetime import datetime
+from datetime import date, datetime
 import json
 import os
 from pathlib import Path
@@ -14,7 +14,9 @@ LABEL = "com.icey1233.aiassistant.reminders"
 FOLDER = Path.home() / "Library/Application Support/AIAssistant"
 AGENT = Path.home() / "Library/LaunchAgents" / (LABEL + ".plist")
 SUMMARY = FOLDER / "counts.json"
-TIMES = [(9, 30, "早计划"), (18, 30, "工作收尾"), (22, 0, "生活复盘")]
+BREAK = "喝水，起来走走"
+TIMES = [(9, 30, "早计划"), (10, 30, BREAK), (15, 30, BREAK),
+         (18, 30, "工作收尾"), (22, 30, "生活复盘")]
 
 
 def save_counts(data):
@@ -26,6 +28,13 @@ def save_counts(data):
         if type(value) is not int or not 0 <= value < 10000000:
             raise ValueError("待办统计格式错误")
         counts[key] = value
+    overrides = data.get("workdayOverrides", {})
+    if not isinstance(overrides, dict) or any(
+        date.fromisoformat(day).isoformat() != day or type(working) is not bool
+        for day, working in overrides.items()
+    ):
+        raise ValueError("上班日期格式错误")
+    counts["workdayOverrides"] = overrides
     with tempfile.NamedTemporaryFile(dir=FOLDER, mode="w", delete=False) as file:
         json.dump(counts, file)
     os.replace(file.name, SUMMARY)
@@ -33,10 +42,18 @@ def save_counts(data):
 
 
 def reminder(now, counts):
-    due = [title for hour, minute, title in TIMES if (hour, minute) <= (now.hour, now.minute)]
+    due = [slot for slot in TIMES if slot[:2] <= (now.hour, now.minute)]
     if not due:
         return None
-    title = due[-1]
+    hour, minute, title = due[-1]
+    # launchd can coalesce missed notifications when the Mac wakes.
+    if (now.hour - hour) * 60 + now.minute - minute >= 30:
+        return None
+    if title == BREAK:
+        exceptions = (counts or {}).get("workdayOverrides", {})
+        if not exceptions.get(now.date().isoformat(), now.weekday() < 5):
+            return None
+        return title, "活动 5 分钟"
     if not counts:
         return title, "打开小助手查看详情"
     current = counts["date"] == now.date().isoformat()

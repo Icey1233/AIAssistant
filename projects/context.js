@@ -4,7 +4,8 @@
 function assistantExcerpt(item) {
   const content = [types[item.kind] || "项目"];
   if (item.kind === "life") {
-    content.push(lifeCategories[item.category], item.area, item.section, item.place, item.cycle);
+    content.push(lifeCategories[item.category], lifeCycleLabel(item), item.place);
+    if (item.time) content.push([item.time, item.endTime].filter(Boolean).join("–"));
     if (item.cycle) content.push(lifeMarked(item,today) ? "本期已勾选" : "尚未勾选");
     if (item.category === "buy") content.push(item.checked ? "已买到" : "待购买");
     if (item.category === "book") content.push(item.author, bookStatus(item), item.bookPage && "已读 " + item.bookPage + " 页");
@@ -22,7 +23,7 @@ function assistantExcerpt(item) {
   }
   for (const key of ["day", "type", "title", "description", "step", "source", "person", "text",
     "result", "next", "blocker", "basis", "cause", "time", "version", "device", "platform", "scene", "note"]) {
-    if (item.kind === "life" && key === "day") continue;
+    if (item.kind === "life" && (key === "day" || key === "time")) continue;
     if (typeof item[key] === "string") content.push(item[key]);
   }
   if (item.kind === "sample") {
@@ -58,8 +59,11 @@ function assistantMaterials(question, project, intent) {
         if (intent === "wrap" && item.marks?.includes(today)) score = 85;
         else if (item.category === "chore" && lifeDue(item,today) && !lifeMarked(item,today)) score = 70;
         else if (item.category === "buy" && !item.checked) score = 45;
-        else if (item.category === "routine" && intent === "plan" && lifeDue(item,today) &&
-                 !lifeMarked(item,today) && item.time >= new Date().toTimeString().slice(0,5)) score = 55;
+        else if (item.category === "routine" && intent === "plan" && lifeDue(item,today) && !lifeMarked(item,today)) {
+          const clock = new Date().toTimeString().slice(0,5);
+          if (item.time >= clock) score = 55;
+          else if (item.endTime > clock) score = 90;
+        }
       } else if (item.kind === "todo") {
         if (item.done && item.completed === today && intent === "wrap") score = 110;
         if (!item.done && taskRank(item) < 5) score = 100 - taskRank(item) * 10;

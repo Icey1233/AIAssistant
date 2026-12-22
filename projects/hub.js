@@ -152,7 +152,7 @@ function infoBlock(item, editable = false) {
     scene: "场景", platform: "平台", note: "说明", notes: "备注", category: "分类", url: "链接", cause: "原因",
     hash: "提交", unity: "Unity", sdk: "SDK", packages: "依赖", start: "开始", end: "截止", progress: "进度 (%)",
     checklist: "清单", contactName: "联系人", author: "作者", status: "项目状态", inherit: "适用于下级", exclude: "例外项目" };
-  if (item.kind === "life") Object.assign(labels, { time: "时间", endTime: "结束", area: "空间", section: "分组", place: "位置", cycle: "周期", marks: "完成日期" });
+  if (item.kind === "life") Object.assign(labels, { time: "时间", endTime: "结束", area: "空间", section: "分组", place: "位置", dayType: "适用日", cycle: "周期", marks: "完成日期" });
   if (item.kind === "life" && item.category === "book") {
     block.append(el("strong", "", bookStatus(item)));
     Object.assign(labels, { bookPage: "已读页数", bookPages: "总页数", note: "读书笔记" });
@@ -165,6 +165,7 @@ function infoBlock(item, editable = false) {
     if (value == null || value === "" || (Array.isArray(value) && !value.length)) continue;
     if (key === "inherit") value = value ? "是" : "否";
     if (item.kind === "life" && key === "category") value = lifeCategories[value];
+    if (item.kind === "life" && key === "cycle") value = lifeRepeatLabel(item);
     if (key === "status") value = statuses[value];
     if (key === "exclude") value = value.map((id) => projects.find((p) => p.id === id)?.title || id);
     block.append(el("p", "body-text", label + "　" + (Array.isArray(value) ? value.join("\n") : value)));

@@ -4,10 +4,12 @@ const lifeCategories = {
   routine: "每日节奏", check: "随身清单", chore: "周期家务", stock: "物品",
   buy: "待买", book: "书籍", rule: "生活准则", note: "随手记",
 };
-const lifeCycles = ["每日", "工作日", "每周", "周末", "单周", "双周", "每月", "每月1号", "首个周末",
-  "每季度", "每半年", "每年", "每两年", "手动"];
-const lifeTextFields = ["area", "section", "place", "note", "related", "time", "endTime"];
-const lifeEditableFields = ["title", ...lifeTextFields, "cycle", "weekday", "checked", "marks", "order",
+const lifeCycles = ["每日", "工作日", "每周", "指定多天", "周末", "单周", "双周", "每月", "每月1号", "首个周末",
+  "每季度", "每半年", "每年", "每两年", "手动", "暂停"];
+const lifeDayModes = ["正常上班", "加班晚归", "休息日"];
+const lifeDayTypes = [...lifeDayModes, "上班日", "次日上班", "非晚归日", "上班后的休息日"];
+const lifeTextFields = ["area", "section", "place", "note", "related", "time", "endTime", "dayType"];
+const lifeEditableFields = ["title", ...lifeTextFields, "cycle", "weekday", "weekdays", "checked", "marks", "order",
   "author", "reading", "bookPage", "bookPages"];
 
 function lifeValues(row) {
@@ -30,6 +32,7 @@ function validateLife(item) {
     throw new Error("请检查生活记录的勾选状态、顺序或打卡日期。");
   }
   if (item.cycle !== undefined && !lifeCycles.includes(item.cycle)) throw new Error("请选择重复周期。");
+  if (item.dayType && !lifeDayTypes.includes(item.dayType)) throw new Error("请选择适用的日子。");
   if (item.category === "book") {
     if (item.reading !== undefined && typeof item.reading !== "boolean") throw new Error("请检查阅读状态。");
     for (const page of [item.bookPage, item.bookPages]) {
@@ -39,6 +42,13 @@ function validateLife(item) {
   }
   if (item.weekday !== undefined && (!Number.isInteger(item.weekday) || item.weekday < 0 || item.weekday > 7)) {
     throw new Error("请选择有效的星期。");
+  }
+  if (item.weekdays !== undefined && (!Array.isArray(item.weekdays) ||
+      !item.weekdays.every(d => Number.isInteger(d) && d >= 1 && d <= 7))) {
+    throw new Error("请检查每周重复的日期。");
+  }
+  if (item.cycle === "指定多天" && !item.weekdays?.length) {
+    throw new Error("请至少选一天，每天单独打卡。");
   }
   for (const time of [item.time, item.endTime]) {
     if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error("请使用 24 小时制填写时间。");
@@ -125,7 +135,11 @@ function lifeEdit(item = { category: "note" }) {
   const name = lifeCategories[category];
   beginDialog((item.id ? "编辑" : "新增") + name, "保存", async (data) => {
     data.title = data.title.trim();
-    if (scheduled) data.weekday = Number(data.weekday || 0);
+    if (scheduled) {
+      data.weekday = Number(data.weekday || 0);
+      data.weekdays = data.cycle === "指定多天"
+        ? Array.from(daysPicker.querySelectorAll("input:checked"), input => Number(input.value)) : [];
+    }
     if (checked) data.checked = checked.checked;
     await lifeUpdate(item, category === "book" ? bookFieldsToValues(data) : data);
   });
@@ -148,11 +162,27 @@ function lifeEdit(item = { category: "note" }) {
     section.setAttribute("list", list.id);
     recordFields.append(list);
   }
+  const daysPicker = el("div", "full life-weekdays");
   if (scheduled) {
+    field("dayType", "适用日", [["", "不限"], ...lifeDayTypes], item.dayType, false, true);
     const cycle = field("cycle", "重复周期", lifeCycles, item.cycle || (category === "chore" ? "每周" : "每日"));
     const days = [["0", "不限"], ...Array.from("一二三四五六日", (d, i) => [String(i + 1), "周" + d])];
     const weekday = field("weekday", "指定星期", days, String(item.weekday || 0));
+    daysPicker.setAttribute("role", "group");
+    daysPicker.setAttribute("aria-label", "每周重复日，每天单独打卡");
+    for (const [value, text] of days.slice(1)) {
+      const label = el("label");
+      const check = el("input");
+      check.type = "checkbox";
+      check.value = value;
+      check.checked = item.weekdays?.includes(Number(value)) || item.weekday === Number(value);
+      label.append(check, el("span", "", text));
+      daysPicker.append(label);
+    }
+    recordFields.append(daysPicker);
     cycle.onchange = () => {
+      daysPicker.hidden = cycle.value !== "指定多天";
+      weekday.parentElement.hidden = !daysPicker.hidden;
       weekday.disabled = !["每周", "单周", "双周"].includes(cycle.value);
       if (weekday.disabled) weekday.value = "0";
     };

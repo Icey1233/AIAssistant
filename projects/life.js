@@ -34,6 +34,7 @@ let packedDay = "";
 let lifeDraft = { text: "", kind: "inbox" };
 let lifeSaved = null;
 let showSchedule = false;
+let allRoutines = false;
 let lifeChoice = "";
 let houseFilter = "今天";
 let lifeUndo;
@@ -47,6 +48,7 @@ function resetLifeView() {
   lifeImportStatus = "";
   lifeOpen.clear();
   showSchedule = false;
+  allRoutines = false;
   lifeChoice = "";
   resetPrinciples();
   lifeDraft = { text: "", kind: "inbox" };
@@ -101,10 +103,50 @@ function lifeMarked(item, day) {
   const period = lifePeriod(item, day);
   return item.marks?.find(d => lifePeriod(item, d) === period);
 }
+function standardLifeDay(day) {
+  return lifeWeek(day).weekday <= 5 ? "正常上班" : "休息日";
+}
+
+function lifeDayMode(day) {
+  return records.find(r => r.kind === "lifeDay" && r.day === day)?.mode || standardLifeDay(day);
+}
+
+function dayMatches(type, day) {
+  if (!type) return true;
+  if (type === "次日上班") return lifeDayMode(addDays(day, 1)) !== "休息日";
+  const mode = lifeDayMode(day);
+  if (type === "上班后的休息日") return mode === "休息日" && lifeDayMode(addDays(day, -1)) !== "休息日";
+  if (type === "上班日") return mode !== "休息日";
+  if (type === "非晚归日") return mode !== "加班晚归";
+  return type === mode;
+}
+
+function dayModeControl(day) {
+  const normal = standardLifeDay(day);
+  const choices = lifeDayModes.map(mode => [mode, mode === normal ? mode + " · 默认" : mode]);
+  const select = selectBox("仅调整" + shortDay(day) + "的作息", choices, lifeDayMode(day), mode => {
+    select.disabled = true;
+    runAction(async () => {
+      requireLifeSpace();
+      await persist([{ id: "lifeDay:" + day, kind: "lifeDay", group, day, updated: Date.now(),
+        files: [], mode: mode === normal ? "" : mode }]);
+      lifeChoice = "";
+    }).finally(() => {
+      select.disabled = false;
+      select.value = lifeDayMode(day);
+    });
+  });
+  select.title = "只改这一天，其他日期按原计划";
+  select.className = "life-day-mode";
+  return select;
+}
+
 function lifeDue(item, day) {
+  if (item.cycle === "暂停" || !dayMatches(item.dayType, day)) return false;
   const { weekday, number } = lifeWeek(day);
   if (item.cycle === "手动") return false;
-  if (item.cycle === "工作日") return weekday <= 5;
+  if (item.cycle === "指定多天") return item.weekdays.includes(weekday);
+  if (item.cycle === "工作日") return lifeDayMode(day) !== "休息日";
   if (item.weekday && item.weekday !== weekday) return false;
   if (item.cycle === "周末") return weekday > 5;
   if (item.cycle === "单周" || item.cycle === "双周") {
@@ -119,9 +161,14 @@ function lifeDue(item, day) {
   }
   return true;
 }
-function lifeCycleLabel(item) {
+function lifeRepeatLabel(item) {
+  if (item.cycle === "指定多天") return "每周" + item.weekdays.map(n => "一二三四五六日"[n - 1]).join("、");
   const week = item.weekday ? "周" + "一二三四五六日"[item.weekday - 1] : "";
-  return [item.cycle, week, item.area, item.section].filter(Boolean).join(" · ");
+  return [item.cycle, week].filter(Boolean).join(" · ");
+}
+function lifeCycleLabel(item) {
+  const repeat = item.cycle === "每日" && item.dayType ? "" : lifeRepeatLabel(item);
+  return [item.dayType, repeat, item.area, item.section].filter(Boolean).join(" · ");
 }
 
 function lifeToggle(item, day, done) {
@@ -215,13 +262,18 @@ function lifeImportDialog() {
     try {
       rows = JSON.parse(text);
     } catch {
-      throw new Error("请选择生活清单文件，或粘贴完整的 JSON 数组。");
+      throw new Error("请选择生活清单文件，或粘贴完整的 JSON 内容。");
     }
-    const count = await lifeImport(rows);
-    lifeImportStatus = count ? "已导入 " + count + " 条生活记录。" : "清单已经导入过了。";
+    if (rows?.format === "life-adjust-v1") {
+      const count = await applyLifeAdjustments(rows);
+      lifeImportStatus = count ? "已调整 " + count + " 条作息和清单记录。" : "这份调整已经生效。";
+    } else {
+      const count = await lifeImport(rows);
+      lifeImportStatus = count ? "已导入 " + count + " 条生活记录。" : "清单已经导入过了。";
+    }
     refreshView();
   });
-  recordFields.append(el("p", "full", "选择清单文件或直接粘贴，已有来源编号的记录会跳过。"));
+  recordFields.append(el("p", "full", "普通清单只新增记录。作息调整文件会核对原值，再更新对应项目。"));
   const source = field("source", "从文件导入", "file", "", false, true);
   source.accept = ".json,.txt";
   const payload = field("payload", "生活清单 JSON", "textarea", "", false, true);
@@ -253,7 +305,7 @@ function renderPacking() {
   }
   main.append(tabs);
   const list = items.filter(r => (r.section || "其他") === selectedPack);
-  const due = list.filter(item => item.cycle === "手动" || lifeDue(item, day));
+  const due = list.filter(item => item.cycle === "手动" ? dayMatches(item.dayType, day) : lifeDue(item, day));
   const left = due.filter(r => !lifeMarked(r,day));
   main.append(lifeHeading(shortDay(day) + (left.length ? " · 还差 " + left.length + " 件" : due.length ? " · 已备齐" : list.length ? " · 今天无需准备" : " · 新建一份清单"),
     "＋ 加到这份清单", () => lifeEdit({category:"check",section:selectedPack})));
@@ -297,7 +349,7 @@ function renderHouse() {
   const groups = new Map();
   for (const item of lifeItems("chore")) {
     const first = days.find(d=>lifeDue(item,d));
-    if (houseFilter === "本周" && ["每日", "工作日"].includes(item.cycle)) {
+    if (houseFilter === "本周" && ["每日", "工作日", "指定多天"].includes(item.cycle)) {
       for (const date of days.filter(d => lifeDue(item, d))) {
         const key = shortDay(date) + " · 周" + "一二三四五六日"[lifeWeek(date).weekday - 1];
         if (!groups.has(key)) groups.set(key, []);
@@ -325,14 +377,32 @@ function byLifeTime(a, b) {
 function renderRoutines() {
   const page = el("section", "life-page routine-list");
   const items = lifeItems("routine").sort(byLifeTime);
-  for (const item of items) {
+  const day = pickedDay || today;
+  const heading = lifeHeading(allRoutines ? "全部作息" : shortDay(day) + " · 周" + "一二三四五六日"[lifeWeek(day).weekday - 1],
+    allRoutines ? "按日期看" : "全部规则", () => {
+      allRoutines = !allRoutines;
+      renderRoutines();
+    });
+  if (!allRoutines) heading.firstChild.after(dayModeControl(day));
+  page.append(heading);
+  if (!allRoutines) {
+    page.append(weekStrip());
+    if (pickedDay) page.append(button("回到今天", () => goDay(today), "life-link"));
+  }
+  function entry(item) {
     const row = button("", () => lifeEdit(item), "routine-edit");
     const text = el("span");
     text.append(el("strong", "", item.title), el("small", "", lifeCycleLabel(item)));
     row.append(el("time", "", [item.time || "随时", item.endTime].filter(Boolean).join(" – ")), text, icon("right"));
-    page.append(row);
+    return row;
   }
-  if (!items.length) page.append(el("p", "", "添加固定的作息，到时间会出现在生活手帐。"));
+  const visible = items.filter(item => allRoutines ? !["手动", "暂停"].includes(item.cycle) : lifeDue(item, day));
+  if (!visible.length) page.append(el("p", "", "这天没有固定作息。"));
+  page.append(...visible.map(entry));
+  const optional = items.filter(item => item.cycle === "手动" && (allRoutines || dayMatches(item.dayType, day)));
+  if (optional.length) page.append(lifeGroup("optional", "有空再做", optional.map(entry)));
+  const paused = items.filter(item => item.cycle === "暂停");
+  if (allRoutines && paused.length) page.append(lifeGroup("paused", "已暂停", paused.map(entry)));
   results.replaceChildren(page);
 }
 
@@ -358,6 +428,8 @@ function lifeSchedule(items, day) {
     fold.querySelector("summary small").textContent = count + " / " + rows.length;
     panel.append(fold);
   }
+  const optional = lifeItems("routine").filter(r => r.cycle === "手动" && dayMatches(r.dayType, day));
+  if (optional.length) panel.append(lifeGroup("daily-optional", "有空再做", optional.map(item => lifeRow(item, day))));
   return panel;
 }
 
@@ -370,15 +442,17 @@ function lifeSuggestions(plan, tasks, chores, clock) {
   const later = plan.filter(item => due(item) && item.time > clock);
   const minutes = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(-2));
   const soon = later.filter(item => minutes(item.time) - minutes(clock) <= 15);
-  const ready = chores.filter(item => due(item) && (!item.time || item.time <= clock));
+  const ready = chores.filter(item => due(item) && !item.time);
+  const scheduled = chores.filter(item => due(item) && item.time && item.time <= clock && (!item.endTime || item.endTime > clock));
   const timed = chores.filter(item => due(item) && item.time > clock);
   const urgent = tasks.filter(task => taskRank(task) <= 2);
   const planned = tasks.filter(task => taskRank(task) === 3);
-  const atHome = clock >= "18:00" || lifeWeek(today).weekday >= 6;
+  const mode = lifeDayMode(today);
+  const atHome = mode === "休息日" || (mode === "正常上班" && clock >= "19:00");
   const flexible = plan.filter(item => due(item) && !item.time);
-  const queue = [...active, ...urgent, ...soon, ...planned];
-  if (atHome && clock < "22:00") queue.push(...ready);
-  queue.push(...[...later, ...timed].sort(byLifeTime), ...flexible, ...ready, ...tasks);
+  const queue = [...active, ...scheduled, ...urgent, ...soon, ...planned];
+  if (atHome && clock >= "08:00" && clock < "21:30") queue.push(...ready);
+  queue.push(...[...later, ...timed].sort(byLifeTime), ...flexible, ...tasks);
   return [...new Set(queue)];
 }
 
@@ -507,6 +581,7 @@ function lifeTimeline(day, plan, tasks, chores, current, clock) {
     showSchedule = !showSchedule;
     renderLife();
   });
+  heading.firstChild.after(dayModeControl(day));
   heading.querySelector("button").setAttribute("aria-expanded", String(showSchedule));
   panel.append(heading);
   const later = [...plan, ...chores].filter(item => item !== current && item.time &&
@@ -521,8 +596,7 @@ function lifeTimeline(day, plan, tasks, chores, current, clock) {
     const tomorrow = addDays(day, 1);
     const first = lifeItems("routine").filter(item => item.time && lifeDue(item, tomorrow)).sort(byLifeTime)[0];
     if (first && !pickedDay) {
-      heading.querySelector("h2").textContent = "明天";
-      panel.append(button(first.time + "　" + first.title, () => goDay(tomorrow), "life-next-day"));
+      panel.append(button("明天 " + first.time + "　" + first.title, () => goDay(tomorrow), "life-next-day"));
     } else panel.append(el("p", "", "接下来没有定时安排。"));
   }
   for (const items of next) {
