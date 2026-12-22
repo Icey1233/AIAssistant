@@ -19,6 +19,8 @@
   <script src="./tools.js" defer></script>
   <script src="./backup.js" defer></script>
   <script src="./hub.js" defer></script>
+  <link rel="stylesheet" href="./assistant.css">
+  <script src="./assistant.js" defer></script>
 </head>
 <body>
   <header class="site">
@@ -30,6 +32,7 @@
         <a href="./" aria-current="page">项目管理</a>
       </nav>
       <button id="find" title="全局搜索" aria-label="全局搜索"><i data-icon="search"></i><span>搜索工作区　⌘ K</span></button>
+      <button id="ask-assistant" aria-label="AI 小助手" title="AI 小助手" aria-haspopup="dialog"><i data-icon="spark"></i><span>AI 小助手</span></button>
       <button id="quick" class="primary" aria-label="快速创建"><i data-icon="plus"></i><span>快速创建</span></button>
       <button class="backup" id="backup" type="button" aria-label="数据备份" title="数据备份"><i data-icon="archive"></i>数据备份</button>
     </div>
@@ -203,6 +206,33 @@
       <button id="backup-settings">自动备份</button>
       <button id="import">导入备份</button>
       <button id="export" class="primary">导出备份</button>
+    </div>
+  </dialog>
+  <dialog id="assistant" aria-labelledby="assistant-title">
+    <header>
+      <span class="cat" aria-hidden="true"></span>
+      <div>
+        <h2 id="assistant-title">AI 小助手</h2>
+        <button id="assistant-config" class="link-button"></button>
+      </div>
+      <button id="assistant-reset" class="link-button">新对话</button>
+      <button data-close aria-label="关闭小助手"><i data-icon="close"></i></button>
+    </header>
+    <div class="assistant-scope">
+      <label for="assistant-project">录入项目</label>
+      <select id="assistant-project"></select>
+    </div>
+    <div id="assistant-thread" role="log" aria-label="对话记录"></div>
+    <div class="assistant-footer">
+      <div id="assistant-shortcuts" role="group" aria-label="小助手模式"></div>
+      <div class="assistant-composer">
+        <textarea id="assistant-input" rows="3" aria-label="给小助手的消息"></textarea>
+        <div class="assistant-controls">
+          <small id="assistant-hint"></small>
+          <button id="assistant-parse" class="link-button">AI 解析</button>
+          <button id="assistant-preview" class="primary"></button>
+        </div>
+      </div>
     </div>
   </dialog>
   <dialog id="record-dialog" aria-labelledby="record-title">

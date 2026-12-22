@@ -140,10 +140,10 @@ function editTodo(original, source, selectedProject) {
     refreshView();
   });
   field("title", "待办事项", "text", original?.title || source?.title, true, true);
-  field("priority", "优先级", priorities, original?.priority || "中", true);
+  field("priority", "优先级", priorities, original?.priority || source?.priority || "中", true);
   field("state", "状态", todoStates.slice(1), original ? todoState(original) : "未开始");
-  field("plan", "计划日期", "date", original?.plan);
-  field("due", "截止日期", "date", original?.due);
+  field("plan", "计划日期", "date", original?.plan ?? source?.plan);
+  field("due", "截止日期", "date", original?.due ?? source?.due);
   field("repeat", "完成后重复", ["不重复", "每天", "工作日", "每周", "每月"], original?.repeat);
   field("minutes", "已用时间（分钟）", "number", original?.minutes || 0).min = 0;
   field("contactId", "对接人", [["", "未指定"], ...colleagues().map((p) => [p.id, p.name + " " + p.role])],

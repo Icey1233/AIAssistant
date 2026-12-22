@@ -15,26 +15,41 @@ function preferences() {
   view.append(el("p", "", "⌘ / Ctrl + K 搜索　·　⌘ / Ctrl + J 快速创建　·　⌘ / Ctrl + / 随手记"));
   const connection = preference("ai", {});
   const ai = box("AI 接口", el("p", "", "使用兼容 Chat Completions 的接口，需支持浏览器跨域访问。密钥仅保存在当前页面内存。"),
-    el("small", "", connection.model || "尚未配置"), button("配置接口", () => {
-      beginDialog("AI 接口", "保存设置", (data) => {
-        const url = new URL(data.endpoint);
-        if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname))) {
-          throw new Error("请使用 HTTPS 或本机服务。");
-        }
-        if (url.username || url.password || url.search || url.hash) throw new Error("地址中请勿添加密钥、查询参数或片段。");
-        apiKey = data.key.trim();
-        remember("ai", { endpoint: url.href, model: data.model.trim() });
-        preferences();
-      });
-      field("endpoint", "完整请求地址", "url", connection.endpoint, true, true).placeholder = "https://…/v1/chat/completions";
-      field("model", "模型名称", "text", connection.model, true, true);
-      field("key", "API Key（可选）", "password", "", false, true).autocomplete = "off";
-      recordDialog.showModal();
-    }, "link-button"), button("清除配置", () => { remember("ai", {}); apiKey = ""; preferences(); }));
+    el("small", "", connection.model || "尚未配置"), button("配置接口", () => configureAI(preferences), "link-button"),
+    button("清除配置", () => { remember("ai", {}); apiKey = ""; preferences(); }));
   results.replaceChildren(view, ai);
   if (!demo) results.append(box("数据备份", el("p", "", "本地存储 · " + location.origin + " · 最近备份 " + lastBackup()),
     button("管理备份", () => $("#backup").click(), "link-button")));
 }
+function configureAI(onSave) {
+  const connection = preference("ai", {});
+  beginDialog("AI 接口", "保存设置", (data) => {
+    const url = new URL(data.endpoint);
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname))) {
+      throw new Error("请使用 HTTPS 或本机服务。");
+    }
+    if (url.username || url.password || url.search || url.hash) throw new Error("地址中请勿添加密钥、查询参数或片段。");
+    apiKey = data.key.trim();
+    remember("ai", { endpoint: url.href, model: data.model.trim() });
+    onSave();
+  });
+  field("endpoint", "完整请求地址", "url", connection.endpoint, true, true).placeholder = "https://…/v1/chat/completions";
+  field("model", "模型名称", "text", connection.model, true, true);
+  field("key", "API Key（可选）", "password", "", false, true).autocomplete = "off";
+  recordDialog.showModal();
+}
+
+async function requestAI(config, messages, signal) {
+  const headers = { "Content-Type": "application/json" };
+  if (apiKey) headers.Authorization = "Bearer " + apiKey;
+  const response = await fetch(config.endpoint, { method: "POST", headers, credentials: "omit",
+    redirect: "error", signal, body: JSON.stringify({ model: config.model, messages }) });
+  if (!response.ok) throw new Error("接口返回 " + response.status + "，请检查模型、地址和密钥。");
+  const text = (await response.json()).choices?.[0]?.message?.content;
+  if (typeof text !== "string" || !text.trim()) throw new Error("接口未返回有效正文。");
+  return text;
+}
+
 function aiReview(input, apply, screenshot) {
   const config = preference("ai", {});
   const panel = el("div", "stack full");
@@ -69,13 +84,7 @@ function aiReview(input, apply, screenshot) {
       message(error);
       const content = screenshot ? [{ type: "text", text: prompt.value }, { type: "image_url", image_url: { url: screenshot } }] : prompt.value;
       try {
-        const headers = { "Content-Type": "application/json" };
-        if (apiKey) headers.Authorization = "Bearer " + apiKey;
-        const response = await fetch(config.endpoint, { method: "POST", headers, credentials: "omit",
-          redirect: "error", signal: request.signal, body: JSON.stringify({ model: config.model, messages: [{ role: "user", content }] }) });
-        if (!response.ok) throw new Error("接口返回 " + response.status + "，请检查模型、地址和密钥。");
-        const text = (await response.json()).choices?.[0]?.message?.content;
-        if (typeof text !== "string" || !text.trim()) throw new Error("接口未返回有效正文。");
+        const text = await requestAI(config, [{ role: "user", content }], request.signal);
         output.value = text;
         send.hidden = true;
         output.hidden = accept.hidden = false;

@@ -635,6 +635,7 @@ function attachments(existing = [], { hint, thumbnails } = {}) {
 }
 
 function beginDialog(title, action, submit) {
+  recordDialog.returnValue = "";
   pendingFiles = [];
   recordDialog.onpaste = null;
   recordFields.replaceChildren();
@@ -650,7 +651,7 @@ function beginDialog(title, action, submit) {
       const data = Object.fromEntries(new FormData(recordForm));
       delete data.files;
       const close = await submit(data);
-      if (close !== false) recordDialog.close();
+      if (close !== false) recordDialog.close("saved");
     } catch (error) {
       message(editorError, error.message);
     } finally {
