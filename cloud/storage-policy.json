@@ -1,0 +1,16 @@
+{
+  "Version": "1",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "oss:ListObjects",
+      "Resource": "acs:oss:*:*:super-auto",
+      "Condition": { "StringLike": { "oss:Prefix": ["aiassistant/*"] } }
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["oss:GetObject", "oss:PutObject"],
+      "Resource": "acs:oss:*:*:super-auto/aiassistant/*"
+    }
+  ]
+}

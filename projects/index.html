@@ -18,8 +18,12 @@
   <script src="./work.js" defer></script>
   <script src="./tools.js" defer></script>
   <script src="./backup.js" defer></script>
+  <script src="./cloud.js" defer></script>
+  <script src="./day.js" defer></script>
   <script src="./hub.js" defer></script>
   <link rel="stylesheet" href="./assistant.css">
+  <link rel="stylesheet" href="./day.css">
+  <script src="./context.js" defer></script>
   <script src="./assistant.js" defer></script>
 </head>
 <body>
@@ -31,7 +35,8 @@
         <a href="../games/">游戏专区</a>
         <a href="./" aria-current="page">项目管理</a>
       </nav>
-      <button id="find" title="全局搜索" aria-label="全局搜索"><i data-icon="search"></i><span>搜索工作区　⌘ K</span></button>
+      <select id="space" aria-label="切换空间" autocomplete="off"><option value="company">工作</option><option value="personal">生活</option></select>
+      <button id="find" title="当前空间搜索" aria-label="当前空间搜索"><i data-icon="search"></i><span>搜索　⌘ K</span></button>
       <button id="ask-assistant" aria-label="AI 小助手" title="AI 小助手" aria-haspopup="dialog"><i data-icon="spark"></i><span>AI 小助手</span></button>
       <button id="quick" class="primary" aria-label="快速创建"><i data-icon="plus"></i><span>快速创建</span></button>
       <button class="backup" id="backup" type="button" aria-label="数据备份" title="数据备份"><i data-icon="archive"></i>数据备份</button>
@@ -52,11 +57,6 @@
         <p class="today"></p>
       </div>
       <button class="primary" id="create"><i data-icon="plus"></i>新建项目</button>
-    </div>
-    <div id="groups" class="groups" role="group" aria-label="项目归属">
-      <button data-group="all" aria-pressed="true">全部项目 <span></span></button>
-      <button data-group="company" aria-pressed="false"><i data-icon="office"></i>公司 <span></span></button>
-      <button data-group="personal" aria-pressed="false"><i data-icon="person"></i>个人 <span></span></button>
     </div>
     <div id="summary" role="group" aria-label="按状态和期限筛选">
       <button data-filter="active"><i data-icon="activity"></i><span>进行中</span><b></b></button>
@@ -219,11 +219,17 @@
       <button data-close aria-label="关闭小助手"><i data-icon="close"></i></button>
     </header>
     <div class="assistant-scope">
-      <label for="assistant-project">录入项目</label>
+      <label for="assistant-project">项目范围</label>
       <select id="assistant-project"></select>
     </div>
     <div id="assistant-thread" role="log" aria-label="对话记录"></div>
     <div class="assistant-footer">
+      <div class="assistant-actions">
+        <button id="assistant-plan" class="link-button">排今天</button>
+        <button id="assistant-wrap" class="link-button">做复盘</button>
+        <button id="assistant-lookup" class="link-button">查记录</button>
+        <button id="assistant-sop" class="link-button">用 SOP</button>
+      </div>
       <div id="assistant-shortcuts" role="group" aria-label="小助手模式"></div>
       <div class="assistant-composer">
         <textarea id="assistant-input" rows="3" aria-label="给小助手的消息"></textarea>

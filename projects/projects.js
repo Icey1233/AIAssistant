@@ -69,7 +69,7 @@ function monthStart(day) {
 
 let today = localDay();
 let month = monthStart(today);
-let group = "all";
+let group = "company";
 let view = "list";
 let editing = null;
 let projects = [];
@@ -90,7 +90,8 @@ function remember(name, value) {
 
 function setProjects(list) {
   projectStore = list;
-  projects = list.filter((p) => !p.removed);
+  projects = list.filter((p) => !p.removed && p.group === group);
+  if (typeof setRecords === "function" && ready) setRecords(allRecords);
 }
 
 function ancestors(project, list = projects) {
@@ -507,7 +508,7 @@ function render() {
     if (mode === "archived") return archived;
     return !archived && (mode !== "favorite" || p.favorite);
   });
-  const scoped = visible.filter((p) => group === "all" || group === p.group);
+  const scoped = visible;
   const query = search.value.toLowerCase().trim();
   let items = scoped.filter((p) => matches(p, filter.value)
     && [p.title, p.description, p.step, p.tags].join(" ").toLowerCase().includes(query)).sort(compare);
@@ -515,11 +516,6 @@ function render() {
   $(".today").textContent = new Intl.DateTimeFormat("zh-CN", {
     year: "numeric", month: "long", day: "numeric", weekday: "long", timeZone: "UTC",
   }).format(new Date(today));
-  for (const button of all("[data-group]")) {
-    const key = button.dataset.group;
-    button.setAttribute("aria-pressed", String(key === group));
-    button.querySelector("span").textContent = visible.filter((p) => key === "all" || p.group === key).length;
-  }
   for (const button of all("[data-filter]")) {
     const key = button.dataset.filter;
     button.setAttribute("aria-pressed", String(key === filter.value));
@@ -667,7 +663,7 @@ function edit(project = null, parent = null) {
   $("#pinned").hidden = true;
   if (project) showProjectRules(project);
   const values = project ?? {
-    title: "", group: parent?.group || (group === "all" ? "company" : group), status: "planned",
+    title: "", group, status: "planned",
     start: today, end: "", progress: 0, step: "", notes: "",
   };
   for (const key of ["title", "group", "status", "start", "end", "progress", "step", "notes"]) {
@@ -724,7 +720,6 @@ form.onsubmit = async (event) => {
   for (const parent of path) collapsed.delete(parent.id);
   remember("collapsed", [...collapsed]);
   if (!original) $("#project-mode").value = path.some((p) => p.archived) ? "archived" : "live";
-  if (group !== "all") group = data.group;
   if (!matches(data, filter.value)) filter.value = "all";
   search.value = "";
   const end = scheduledEnd(data);
@@ -779,18 +774,11 @@ function reset() {
   $("#project-mode").value = "live";
   filter.value = "all";
   search.value = "";
-  group = "all";
   view = "list";
   month = monthStart(today);
   render();
 }
 $("#reset").onclick = reset;
-for (const button of all("[data-group]")) {
-  button.onclick = () => {
-    group = button.dataset.group;
-    render();
-  };
-}
 for (const button of all("[data-filter]")) {
   button.onclick = () => {
     filter.value = filter.value === button.dataset.filter ? "all" : button.dataset.filter;

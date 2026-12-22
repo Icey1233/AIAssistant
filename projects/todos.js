@@ -44,7 +44,7 @@ function todoFiles(item) {
   return { original: files.slice(0, split), result: files.slice(split) };
 }
 
-function editCompletion(item, pasted = []) {
+function editCompletion(item, pasted = [], state = todoState(item)) {
   const files = todoFiles(item);
   const prior = item.completion;
   beginDialog("记录完成情况", "保存完成情况", async ({ text, urls, state }) => {
@@ -73,7 +73,7 @@ function editCompletion(item, pasted = []) {
   const urls = field("urls", "相关链接（每行一个）", "textarea", prior?.urls.join("\n"), false, true);
   urls.rows = 2;
   urls.placeholder = "https://";
-  field("state", "待办状态", todoStates.slice(1), todoState(item), false, true);
+  field("state", "待办状态", todoStates.slice(1), state, false, true);
   attachments([...files.result, ...pasted], { hint: "拖入附件，或直接粘贴截图", thumbnails: true });
   text.oninput = urls.oninput = () => message(editorError);
   recordDialog.showModal();
@@ -108,7 +108,7 @@ function completionPanel(item, editable) {
 
 function editTodo(original, source, selectedProject) {
   const files = original ? todoFiles(original) : { original: source?.kind === "inbox" ? source.files : [], result: [] };
-  const currentId = selectedProject?.id || source?.projectId || detailProject?.id || (section === "todos" ? projectSelect.value : "");
+  const currentId = selectedProject?.id ?? source?.projectId ?? detailProject?.id ?? (section === "todos" ? projectSelect.value : "");
   const selected = new Set(original ? original.links.map((link) => link.id) : [currentId]);
   const choices = el("div", "full todo-projects");
   const available = todoProjectOptions();
@@ -123,16 +123,17 @@ function editTodo(original, source, selectedProject) {
       if (!historical) throw new Error("关联项目已变更，请重新打开待办。");
       return historical;
     });
-    const project = projects.find((p) => p.id === links[0]?.id);
     const item = {
       ...original, ...data, id: original?.id || crypto.randomUUID(), kind: "todo", day: original?.day || today,
-      group: project?.group || original?.group || source?.group || "personal", updated: Math.max(Date.now(), (original?.updated || 0) + 1),
+      group, updated: Math.max(Date.now(), (original?.updated || 0) + 1),
       title: data.title.trim(), text: data.text.trim(), links, files: [...pendingFiles, ...files.result],
       origin: original?.origin || (source?.kind === "feedback" ? source.id : ""),
       checklist: data.checklist.trim().split("\n").filter(Boolean),
       minutes: Number(data.minutes),
     };
-    if (data.plan && data.due && data.plan > data.due) throw new Error("截止日期早于计划日期。");
+    if (data.plan && data.due && data.plan > data.due && (data.plan !== original?.plan || data.due !== original?.due)) {
+      throw new Error("截止日期早于计划日期。");
+    }
     const batch = source?.kind === "inbox" ? [{ ...source, removed: true, updated: Date.now() }] : [];
     if (original?.plan !== item.plan || original?.due !== item.due) delete item.monthDay;
     await saveTodo(item, original, batch);
@@ -144,7 +145,7 @@ function editTodo(original, source, selectedProject) {
   field("state", "状态", todoStates.slice(1), original ? todoState(original) : "未开始");
   field("plan", "计划日期", "date", original?.plan ?? source?.plan);
   field("due", "截止日期", "date", original?.due ?? source?.due);
-  field("repeat", "完成后重复", ["不重复", "每天", "工作日", "每周", "每月"], original?.repeat);
+  field("repeat", "完成后重复", repeatChoices, original?.repeat || source?.repeat);
   field("minutes", "已用时间（分钟）", "number", original?.minutes || 0).min = 0;
   field("contactId", "对接人", [["", "未指定"], ...colleagues().map((p) => [p.id, p.name + " " + p.role])],
     original?.contactId || source?.contactId, false, true);
@@ -161,7 +162,7 @@ function editTodo(original, source, selectedProject) {
     }
     recordFields.append(choices);
   }
-  field("checklist", "检查清单（每行一项）", "textarea", original?.checklist?.join("\n"), false, true);
+  field("checklist", "检查清单（每行一项）", "textarea", (original || source)?.checklist?.join("\n"), false, true);
   field("text", "备注（选填）", "textarea", original?.text || source?.text, false, true);
   tagField(original || source);
   attachments(files.original);
@@ -204,9 +205,10 @@ async function saveTodo(item, old, batch = []) {
       item.nextId = next.id;
     }
     const feedback = records.find((r) => r.id === item.origin);
-    const owner = projects.find((p) => p.id === (feedback?.projectId || item.links[0]?.id));
+    const owner = feedback ? projects.find((p) => p.id === feedback.projectId) :
+      item.links.map((link) => projects.find((p) => p.id === link.id)).find(Boolean);
     const common = { updated: Date.now(), group: owner?.group || item.group, day: today,
-      projectId: owner?.id || feedback?.projectId || "", projectName: owner?.title || feedback?.projectName || "其他工作",
+      projectId: owner?.id || feedback?.projectId || "", projectName: owner?.title || feedback?.projectName || "未关联项目",
       todoId: item.id, text: "完成待办 · " + item.title };
     if (feedback) {
       batch.push({ ...common, kind: "follow", parent: item.origin, id: crypto.randomUUID(),
@@ -309,6 +311,29 @@ function projectTodoList(project, items, depth) {
   return block;
 }
 
+function appendChecklist(body, item) {
+  for (const [index, text] of (item.checklist || []).entries()) {
+    const tick = el("input");
+    tick.type = "checkbox";
+    tick.checked = text.startsWith("✓ ");
+    const line = el("label", "check-field", text.replace(/^✓ /, ""));
+    tick.onchange = () => runAction(async () => {
+      const checklist = [...item.checklist];
+      checklist[index] = (tick.checked ? "✓ " : "") + text.replace(/^✓ /, "");
+      tick.disabled = true;
+      try {
+        await persist([{ ...item, checklist, updated: Date.now() }]);
+      } catch (error) {
+        tick.checked = !tick.checked;
+        tick.disabled = false;
+        throw error;
+      }
+    });
+    line.prepend(tick);
+    body.append(line);
+  }
+}
+
 function todoCard(item) {
   const card = el("article", "paper todo-card" + (item.done ? " completed" : ""));
   const check = el("input");
@@ -340,19 +365,7 @@ function todoCard(item) {
     colleagues().find((p) => p.id === item.contactId)?.name, item.repeat !== "不重复" && item.repeat,
     elapsed(item) && elapsed(item) + " 分钟", item.tags].filter(Boolean);
   if (meta.length) body.append(el("p", item.due && item.due < today && !item.done ? "overdue" : "", meta.join(" · ")));
-  for (const [index, text] of (item.checklist || []).entries()) {
-    const tick = el("input");
-    tick.type = "checkbox";
-    tick.checked = text.startsWith("✓ ");
-    const line = el("label", "check-field", text.replace(/^✓ /, ""));
-    tick.onchange = () => runAction(async () => {
-      const checklist = [...item.checklist];
-      checklist[index] = (tick.checked ? "✓ " : "") + text.replace(/^✓ /, "");
-      await persist([{ ...item, checklist, updated: Date.now() }]);
-    });
-    line.prepend(tick);
-    body.append(line);
-  }
+  appendChecklist(body, item);
   const actions = el("div", "entry-actions");
   actions.append(todoStatusSelect(item));
   if (!item.done) actions.append(button(item.timer ? "停止计时" : "计时", () => runAction(async () => {

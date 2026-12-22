@@ -25,11 +25,25 @@ const sources = ["策划", "投放", "测试", "其他"];
 let section = "overview";
 let detailProject = null;
 let records = [];
+let allRecords = [];
 let storedRecords = [];
 function setRecords(entries) {
-  storedRecords = entries;
+  // Older todos can link both spaces. Keep these and their completion logs out of work presentations.
+  const personalIds = new Set(projectStore.filter((p) => p.group === "personal").map((p) => p.id));
+  const privateTodos = new Set(entries.filter((r) => r.kind === "todo" &&
+    (r.group === "personal" || r.links?.some((link) => personalIds.has(link.id)))).map((r) => r.id));
+  allRecords = entries.map((r) => {
+    const item = r.snapshot || r;
+    const privateItem = item.group === "personal" || privateTodos.has(item.id) || privateTodos.has(item.todoId) ||
+      personalIds.has(item.projectId) || item.links?.some((link) => personalIds.has(link.id));
+    if (!privateItem || (r.group === "personal" && item.group === "personal")) return r;
+    const entry = { ...r, group: "personal" };
+    if (r.snapshot) entry.snapshot = { ...item, group: "personal" };
+    return entry;
+  });
+  storedRecords = allRecords.filter((r) => r.group === group);
   const deleted = new Set(entries.filter((item) => item.removed).map((item) => item.id));
-  records = entries.filter((r) => !r.removed && r.kind !== "revision" && !deleted.has(r.parent));
+  records = storedRecords.filter((r) => !r.removed && r.kind !== "revision" && !deleted.has(r.parent));
 }
 let focusedProject = "";
 let recordDatabase;
@@ -62,13 +76,13 @@ async function database() {
 }
 
 async function readRecords() {
-  if (demo) return storedRecords;
+  if (demo) return allRecords;
   const db = await database();
   return requestResult(db.transaction("records").objectStore("records").getAll());
 }
 
 async function persist(entries, merge = false) {
-  const previous = new Map(storedRecords.map((item) => [item.id, item]));
+  const previous = new Map(allRecords.map((item) => [item.id, item]));
   if (!merge) {
     const revisions = [];
     entries = entries.map((entry) => {
@@ -113,6 +127,7 @@ async function persist(entries, merge = false) {
   }
   await complete;
   setRecords(await readRecords());
+  syncReminderCounts();
   scheduleBackup();
 }
 
@@ -145,7 +160,7 @@ function decodeRecords(items) {
   const ids = new Set();
   return items.map((entry) => {
     if (typeof entry.id !== "string" || !entry.id || ids.has(entry.id) ||
-        !["logs", "feedback", "follow", "archive", "retire", "report", "settings", "document", "metrics", "sample", "resource", "contact", "todo", "revision", "inbox", "knowledge", "release", "environment", "template", "commit", "reportTemplate"].includes(entry.kind) ||
+        !["logs", "feedback", "follow", "archive", "retire", "report", "settings", "document", "metrics", "sample", "resource", "contact", "todo", "revision", "inbox", "knowledge", "release", "environment", "template", "commit", "reportTemplate", "sop"].includes(entry.kind) ||
         !Object.hasOwn(groups, entry.group) || !Number.isSafeInteger(entry.updated) ||
         !validDay(entry.day) || !Array.isArray(entry.files)) throw new Error("记录格式错误");
     ids.add(entry.id);
@@ -163,6 +178,7 @@ function decodeRecords(items) {
     }
     if (entry.kind === "resource" && !entry.removed) validateResource(entry);
     if (entry.kind === "todo" && !entry.removed) validateTodo(entry);
+    if (entry.kind === "sop" && !entry.removed && (!entry.checklist?.length || typeof entry.title !== "string")) throw new Error("SOP 格式错误");
     if (entry.kind === "contact" && !entry.removed && (typeof entry.name !== "string" || !entry.name.trim() ||
         typeof entry.role !== "string" || typeof entry.phone !== "string")) throw new Error("同事资料格式错误");
     if (entry.kind === "metrics" && (!Array.isArray(entry.labels) || !Array.isArray(entry.custom) ||
@@ -182,6 +198,7 @@ function decodeRecords(items) {
 }
 
 function sampleRecords() {
+  const projects = projectStore;
   const seed = (kind, project, offset, extra) => ({
     id: crypto.randomUUID(), kind, group: project.group, projectId: project.id, projectName: project.title,
     day: addDays(today, offset), updated: Date.now() + offset * dayMs, ...extra,
@@ -236,7 +253,7 @@ function availableProjects(includeOld = false) {
 }
 
 function projectLabel(entry) {
-  return projects.find((p) => p.id === entry.projectId && p.group === entry.group)?.title || entry.projectName || "其他工作";
+  return projects.find((p) => p.id === entry.projectId && p.group === entry.group)?.title || entry.projectName || "未关联项目";
 }
 
 function rulesFor(project) {
@@ -317,7 +334,7 @@ function showSection() {
   const resources = section === "resources";
   const contacts = section === "contacts";
   const todos = section === "todos";
-  scope.hidden = contacts || todos;
+  scope.hidden = true;
   $("#report-panel").hidden = !report;
   results.hidden = report;
   for (const node of all(".record-filters > :not(#scope)")) node.hidden = report;
@@ -440,7 +457,7 @@ function entryCard(r) {
     header.append(el("span", "", [r.type, r.source, r.person, r.version].filter(Boolean).join(" · ")));
     actions.append(button("转为待办", () => editTodo(null, r)), button("补充进展", () => openEntry("follow", r)),
       button("转为项目档案", () => openEntry("archive", r)),
-      button("记工作日志", () => openEntry("logs", r)));
+      button("记" + sections.logs[0], () => openEntry("logs", r)));
   } else if (r.kind === "archive") {
     header.append(el("span", "status " + (retired ? "" : r.type === "硬性约束" ? "paused" : "active"), r.type));
     if (retired) {
@@ -545,7 +562,6 @@ function renderEntries() {
 }
 
 function createProjectHere() {
-  group = scope.value;
   location.hash = "overview";
   render();
   edit();
@@ -670,10 +686,10 @@ function openEntry(kind, original, seed = {}) {
   const editingFeedback = editingEntry && kind === "feedback";
   const updates = editingFeedback ? historyFor(original) : [];
   const currentState = updates.at(-1)?.state || base.state;
-  const ownerGroup = original?.group || projects.find((p) => p.id === seed.projectId)?.group || seed.group || detailProject?.group || scope.value;
+  const ownerGroup = group;
   const projectsHere = projects.filter((p) => p.group === ownerGroup).map((p) => [p.id, projectPath(p)]);
   if (!follow && !log && !projectsHere.length && !original) return createProjectHere();
-  const headings = { logs: "写工作日志", feedback: "记录反馈", follow: "补充进展",
+  const headings = { logs: "写" + sections.logs[0], feedback: "记录反馈", follow: "补充进展",
     archive: "新增档案", retire: "标记失效", document: "添加文档与附件" };
   const editHeadings = { logs: "编辑日志", feedback: "编辑反馈", follow: "编辑进展", document: "编辑文档与附件" };
   const title = editingEntry ? editHeadings[kind] : headings[kind];
@@ -686,7 +702,7 @@ function openEntry(kind, original, seed = {}) {
     const entry = {
       ...base, ...data, kind, id: editingEntry ? original.id : crypto.randomUUID(),
       updated: Date.now(), files: pendingFiles, group: ownerGroup,
-      projectId: selectedId, projectName: project?.title || (original?.projectId === selectedId ? original.projectName : "") || "其他工作",
+      projectId: selectedId, projectName: project?.title || (original?.projectId === selectedId ? original.projectName : "") || "未关联项目",
     };
     if (follow && !editingEntry) entry.parent = original.id;
     if (kind === "archive") entry.inherit = Boolean(data.inherit);
@@ -727,7 +743,7 @@ function openEntry(kind, original, seed = {}) {
   });
   if (original && !editingEntry) recordFields.append(el("p", "full", projectLabel(original) + " · " + original.title));
   if (!follow) {
-    const items = log ? [["", "其他工作"], ...projectsHere] : projectsHere;
+    const items = log ? [["", "未关联项目"], ...projectsHere] : projectsHere;
     if (original?.projectId && !items.some(([id]) => id === original.projectId)) items.push([original.projectId, original.projectName]);
     const chosen = original?.projectId ?? seed.projectId ?? (section === kind || detailProject || doc ? projectSelect.value : "");
     const project = field("projectId", "所属项目", items, chosen, !log, true);
@@ -824,8 +840,11 @@ function renderLibrary() {
   return library;
 }
 
+function reportSettingId() {
+  return group === "company" ? "settings:report" : "settings:personal:report";
+}
 function submissionDay() {
-  return records.find((item) => item.id === "settings:report")?.dueDay ?? 4;
+  return records.find((item) => item.id === reportSettingId())?.dueDay ?? 4;
 }
 
 function monthEnd(first) {
@@ -871,7 +890,7 @@ function renderReport() {
   const sourcesPanel = $("#sources");
   sourcesPanel.replaceChildren(el("h2", "", "汇报素材"));
   sourcesPanel.append(el("p", "", period === "month" ? "可选用整周周报替代当周日志，跨月周只取当月日志。" : "只展示已勾选「用于周报和月报」的日志。"));
-  if (!material.length) sourcesPanel.append(button("写工作日志", () => { location.hash = "logs"; }));
+  if (!material.length) sourcesPanel.append(button("写" + sections.logs[0], () => { location.hash = "logs"; }));
   for (const item of material) {
     const label = el("label", "source-item");
     const toggle = el("input");
@@ -1012,7 +1031,7 @@ for (const btn of all("[data-period]")) btn.onclick = () => changePeriod(btn.dat
 reportDay.onchange = reportMonth.onchange = () => changePeriod(period);
 $("#schedule").onclick = () => {
   beginDialog("月报提交日", "保存设置", async (data) => {
-    await persist([{ id: "settings:report", kind: "settings", group: "company", day: today, updated: Date.now(), dueDay: Number(data.dueDay) }]);
+    await persist([{ id: reportSettingId(), kind: "settings", group, day: today, updated: Date.now(), dueDay: Number(data.dueDay) }]);
     renderReport();
   });
   const input = field("dueDay", "每月几号提交上个月的月报", "number", submissionDay(), true, true);
@@ -1034,14 +1053,6 @@ $("#clear-filters").onclick = () => {
   if (section !== "performance") projectSelect.value = "";
   renderSectionContent();
 };
-scope.onchange = () => {
-  if (section === "reports") changePeriod(period);
-  else {
-    group = scope.value;
-    showSection();
-    render();
-  }
-};
 for (const node of all(".record-filters input, .record-filters select:not(#scope)")) {
   node.oninput = renderSectionContent;
 }
@@ -1051,7 +1062,6 @@ window.addEventListener("hashchange", async () => {
     history.replaceState(null, "", "#reports");
     return;
   }
-  if (section === "overview" && !detailProject && group !== "all" && !focusedProject) scope.value = group;
   if (ready) showSection();
 });
 window.addEventListener("beforeunload", (event) => {
@@ -1062,6 +1072,7 @@ window.addEventListener("beforeunload", (event) => {
 });
 
 async function startRecords() {
+  applySpace();
   setRecords(demo ? sampleRecords() : await readRecords());
   if (!demo) initBackup();
   ready = true;
@@ -1072,6 +1083,8 @@ async function startRecords() {
   const code = launch ? location.hash.slice(7) : "";
   if (launch) history.replaceState(null, "", "#today");
   showSection();
+  if (!launch) syncReminderCounts();
+  if (!demo) initCloudSync();
   if (launch) {
     try {
       await connectCodex(code, AbortSignal.timeout(6000));

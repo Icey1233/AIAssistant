@@ -7,38 +7,34 @@ function dueDate(first) {
   return addDays(first, Math.min(Number(monthEnd(first).slice(-2)), submissionDay()) - 1);
 }
 function renderToday() {
-  const open = records.filter((r) => r.kind === "todo" && !r.done).sort((a, b) =>
-    (a.due || "z").localeCompare(b.due || "z") || priorities.indexOf(a.priority) - priorities.indexOf(b.priority));
-  const focus = open.filter((r) => r.timer || (r.due && r.due <= today) || (r.plan && r.plan <= today) || r.priority === "高");
-  const pending = records.filter(unresolved);
+  const open = plannedTasks();
+  const pending = records.filter(unresolved).sort((a,b) => b.updated - a.updated);
+  const done = records.filter((r) => r.kind === "todo" && r.done && r.completed === today);
   const inbox = records.filter((r) => r.kind === "inbox");
-  const strip = el("div", "dashboard");
-  const next = dueDate(monthStart(today)) < today ? monthStart(addDays(monthStart(today), 31)) : monthStart(today);
-  const date = dueDate(next);
-  $("#section-hint").textContent = today + "　·　" + date + " 提交 " + Number(addDays(next, -1).slice(5, 7)) + " 月月报";
-  const indicators = el("div", "indicators");
-  for (const [label, value, target, glyph] of [
-    ["未完成待办", open.length, "todos", "check"], ["待跟进反馈", pending.length, "feedback", "list"],
-    ["待整理", inbox.length, "inbox", "archive"], ["今日已完成", records.filter((r) => r.done && r.completed === today).length, "stats", "activity"],
-  ]) {
-    const control = button("", () => { location.hash = target; }, "paper");
-    control.append(icon(glyph), el("small", "", label), el("strong", "", value));
-    indicators.append(control);
+  const main = el("div", "agenda-main");
+  const side = el("aside", "agenda-side");
+  const image = el("img", "day-print");
+  image.src = group === "personal" ? "./lake.jpg" : "./morning.jpg";
+  image.alt = "";
+  const layout = el("div", "agenda");
+  layout.append(main, side);
+  main.append(agendaDate(), weekStrip(), dayBrief(open, pending, done, inbox));
+  side.append(image, agendaDeadlines());
+  const pinned = projects.filter((p) => p.pin || p.favorite).sort(compare);
+  if (pinned.length) side.append(listPanel("常用项目", pinned));
+  const recent = records.filter((r) => types[r.kind]).sort((a,b) => b.updated - a.updated);
+  if (recent.length) {
+    const more = el("details", "agenda-history");
+    more.append(el("summary", "", "最近更新"), ...recent.slice(0, 6).map((r) => summaryRow(r)));
+    side.append(more);
   }
-  const tasks = box("今日优先");
-  if (!focus.length) tasks.append(el("p", "", "今天没有到期或高优先级待办"));
-  for (const item of focus) {
-    const row = taskLine(item);
-    row.classList.add("focus-task");
-    tasks.append(row);
+  const drafts = pickedDay ? el("div", "paper") : dailyDrafts();
+  if (!drafts.querySelector("textarea")) {
+    const write = button("写" + sections.logs[0], () => openEntry("logs", null, { day: pickedDay || today }), "link-button");
+    drafts.replaceChildren(write);
   }
-  tasks.append(button("＋ 新建待办", () => editTodo(), "link-button"));
-  const deadlines = projects.filter((p) => !p.archived && !ancestors(p).some((a) => a.archived) && deadline(p).type).sort(compare);
-  if (!projects.length) tasks.prepend(button("创建第一个项目", () => edit(), "link-button"));
-  strip.append(tasks, listPanel("7 天内到期与逾期", deadlines), listPanel("反馈跟进", pending.slice(0, 6)),
-    dailyDrafts(), listPanel("已置顶与收藏", projects.filter((p) => p.pin || p.favorite).sort(compare)),
-    listPanel("最近更新", records.filter((r) => types[r.kind]).sort((a,b) => b.updated - a.updated).slice(0, 6)));
-  results.replaceChildren(indicators, strip);
+  main.append(drafts);
+  results.replaceChildren(layout);
 }
 // Keep unfinished edits across dashboard redraws and reloads of the same tab.
 const draftKey = storageKey + ".dailyDrafts";
@@ -78,7 +74,6 @@ function draftEditor(key, entries) {
   input.rows = Math.min(7, Math.max(2, input.value.split("\n").length));
   const actions = el("div", "draft-actions");
   const more = button("补充详情", () => {
-    scope.value = first.group;
     openEntry("logs", null, { ...seed, text: input.value });
   }, "link-button");
   const save = button("保存为日志", async () => {
@@ -114,6 +109,7 @@ function dailyDrafts() {
   // Automatic completion logs cover the source, but do not submit a user's draft.
   const before = draftEdits.size;
   for (const [key, draft] of draftEdits) {
+    if (draft.group !== group) continue;
     if (draft.day !== today || draft.activityIds.every((id) => submitted.has(id))) draftEdits.delete(key);
     else byProject.set(key, []);
   }
@@ -224,7 +220,7 @@ $("#from-template").onclick = () => {
         location.hash = projectHash(root);
       });
       field("title", "项目名称", "text", "", true);
-      field("group", "项目归属", Object.entries(groups), scope.value);
+      field("group", "项目归属", [[group, groups[group]]], group);
       recordDialog.showModal();
     }, "link-button"), button("编辑", () => { drawer.close(); workEntry("template", item); }),
     button("删除", () => trash(item)));
@@ -242,7 +238,7 @@ function monthEvents(first) {
     if (!days.has(day)) days.set(day, []);
     days.get(day).push({ kind, label, item });
   }
-  add(dueDate(first), "report", "月报");
+  if (group === "company") add(dueDate(first), "report", "月报");
   for (const project of projects) add(project.end, "due", "截止", project);
   for (const r of records) {
     if (r.kind === "todo") {

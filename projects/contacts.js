@@ -13,7 +13,7 @@ function matchingContacts(list, query) {
 function editContact(original) {
   beginDialog(original ? "编辑同事" : "添加同事", "保存同事", async (data) => {
     const contact = {
-      kind: "contact", id: original?.id || crypto.randomUUID(), group: "company",
+      kind: "contact", id: original?.id || crypto.randomUUID(), group,
       name: data.name.trim(), role: data.role.trim(), phone: data.phone.trim(),
       day: today, updated: Math.max(Date.now(), (original?.updated || 0) + 1),
     };
@@ -30,7 +30,7 @@ function editContact(original) {
 async function removeContact(person) {
   if (!await ask("移除同事？", "将从通讯录中移除「" + person.name + "」。历史反馈保留原始姓名。", "确认移除", true)) return;
   try {
-    await persist([{ kind: "contact", id: person.id, group: "company", removed: true, day: today,
+    await persist([{ kind: "contact", id: person.id, group, removed: true, day: today,
       updated: Math.max(Date.now(), person.updated + 1) }]);
     renderContacts();
   } catch (error) {

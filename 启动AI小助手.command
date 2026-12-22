@@ -13,6 +13,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 import webbrowser
 
+sys.dont_write_bytecode = True
+import reminders
+
 
 PORT = 43176
 ORIGINS = {"null", "https://icey1233.github.io"}
@@ -93,7 +96,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def allowed(self):
         return (self.headers.get("Host") == f"127.0.0.1:{PORT}"
-                and self.headers.get("Origin") in ORIGINS and self.path in ("/connect", "/ask"))
+                and self.headers.get("Origin") in ORIGINS and self.path in ("/connect", "/ask", "/counts"))
 
     def do_OPTIONS(self):
         self.reply(200 if self.allowed() else 403, {})
@@ -110,6 +113,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(413, {"error": "内容过大，请缩小图片或缩短文本。"})
             self.connection.settimeout(10)
             data = json.loads(self.rfile.read(size))
+            if self.path == "/counts" and isinstance(data, dict):
+                try:
+                    return self.reply(200, {"enabled": reminders.save_counts(data)})
+                except OSError:
+                    return self.reply(500, {"error": "Mac 提醒统计未写入。"})
             if self.path == "/connect":
                 return self.reply(200, {"model": self.server.model.model,
                                         "host": self.server.model.url.hostname})

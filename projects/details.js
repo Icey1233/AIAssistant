@@ -102,7 +102,7 @@ function renderProjectDetail() {
   const ids = detailIds();
   const related = records.filter((r) => inDetail(r, ids) || (r.kind === "archive" && appliesTo(r, project) && !isRetired(r)))
     .sort((a, b) => b.updated - a.updated);
-  const kinds = { "总览": "", "待办": "todo", "工作日志": "logs", "反馈记录": "feedback", "项目档案": "archive",
+  const kinds = { "总览": "", "待办": "todo", [sections.logs[0]]: "logs", "反馈记录": "feedback", "项目档案": "archive",
     "文档与附件": "document", "性能数据": "sample", "版本": "release", "技术环境": "environment", "Git 记录": "commit", "知识库": "knowledge", "动态": "timeline" };
   for (const [name, kind] of Object.entries(kinds)) {
     const jump = button(name, () => {
@@ -146,7 +146,7 @@ function renderProjectDetail() {
     const events = [...related.filter((r) => types[r.kind]),
       ...storedRecords.filter((r) => r.removed && (ids.has(r.projectId) || r.links?.some((p) => ids.has(p.id))))
         .map((r) => ({ ...r, title: "已移入回收站 · " + headingOf(r) })),
-      ...projects.filter((p) => ids.has(p.id)).flatMap((p) => [p, ...(p.history || [])]),
+      ...projects.filter((p) => ids.has(p.id)).flatMap((p) => [p, ...(p.history || []).filter((v) => v.group === group)]),
       ...storedRecords.filter((r) => r.kind === "revision" && related.some((i) => i.id === r.revisionOf)).map((r) => ({ ...r.snapshot, files: r.files }))];
     const list = box("项目动态");
     for (const event of events.sort((a, b) => b.updated - a.updated)) {
@@ -191,7 +191,7 @@ function detailIds() {
 }
 function inDetail(item, ids = detailIds()) {
   if (item.kind === "todo") return item.links.some((link) => ids.has(link.id));
-  return ids.has(item.projectId) && item.group === detailProject.group;
+  return ids.has(item.projectId) && item.group === group;
 }
 function appliesTo(rule, project) {
   if (rule.group !== project.group) return false;

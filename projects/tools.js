@@ -42,7 +42,10 @@ async function connectCodex(code, signal) {
   if (!/^[\w-]{22}$/.test(code)) throw new Error("请复制终端显示的本次连接码。");
   const { model, host } = await callCodex("/connect", code, {}, signal);
   if (!model || !host) throw new Error("本机服务未返回模型信息。");
-  if (!signal.aborted) setCodexSession({ code, model, host });
+  if (!signal.aborted) {
+    setCodexSession({ code, model, host });
+    syncReminderCounts();
+  }
 }
 
 function preferences() {
@@ -62,6 +65,10 @@ function preferences() {
     el("small", "", connection.model || "尚未配置"), button("配置接口", () => configureAI(preferences), "link-button"),
     button("清除配置", () => { remember("ai", {}); setCodexSession(null); preferences(); }));
   results.replaceChildren(view, ai);
+  if (!demo) results.prepend(cloudPanel());
+  if (!demo) results.append(box("Mac 定时提醒", el("p", "", "每天 09:30 早计划 · 18:30 工作收尾 · 22:00 生活复盘"),
+    el("small", "", "只向本机同步数量。关闭网页后使用最后同步的统计。"),
+    el("p", "sync-status", reminderStatus), button("重新同步数量", syncReminderCounts, "link-button")));
   if (!demo) results.append(box("数据备份", el("p", "", "本地存储 · " + location.origin + " · 最近备份 " + lastBackup()),
     button("管理备份", () => $("#backup").click(), "link-button")));
 }

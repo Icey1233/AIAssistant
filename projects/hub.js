@@ -5,6 +5,7 @@ const extraPages = {
   today: { render: renderToday, add: quickCapture },
   inbox: { render: () => collection("inbox"), add: quickCapture },
   calendar: { render: renderCalendar, add: () => editTodo() },
+  sop: { render: renderSops, add: () => editSop() },
   knowledge: { render: () => collection("knowledge"), add: () => workEntry("knowledge") },
   files: { render: fileCenter },
   stats: { render: statistics },
@@ -13,7 +14,7 @@ const extraPages = {
 };
 const navigation = [
   ["今天", ["today", "activity", "今日工作台", "", "随手记"], ["inbox", "archive", "收件箱", "先记下来，再整理到项目。", "随手记"],
-    ["todos", "check"], ["calendar", "clock", "工作日历", "", "新建待办"]],
+    ["todos", "check"], ["calendar", "clock", "工作日历", "", "新建待办"], ["sop", "list", "SOP 清单", "", "新建 SOP"]],
   ["项目", ["overview", "folder", "项目概览"], ["feedback", "list"], ["archive", "box"], ["performance", "chart"],
     ["knowledge", "spark", "技术知识库", "按现象、原因、解决办法和标签检索。", "记录问题"]],
   ["记录", ["logs", "document"], ["reports", "timeline"], ["stats", "chart", "统计分析"]],
@@ -31,6 +32,7 @@ for (const [groupName, ...links] of navigation) {
   }
 }
 const types = {
+  sop: "SOP",
   todo: "待办", contact: "同事", release: "版本", environment: "技术环境", commit: "Git 提交",
   report: "报告", follow: "反馈进展", retire: "失效", document: "文档", sample: "性能测试", resource: "资源",
   archive: "档案", logs: "日志", knowledge: "知识", inbox: "收件箱", feedback: "反馈", template: "项目模板",
@@ -58,7 +60,7 @@ function selectBox(label, items, current, change) {
   const select = el("select");
   select.setAttribute("aria-label", label);
   options(select, items, current);
-  select.onchange = () => change(select.value);
+  if (change) select.onchange = () => change(select.value);
   return select;
 }
 function box(title, ...children) {
@@ -110,7 +112,7 @@ function recordActions(host, item) {
 }
 function revisionPanel(item) {
   const history = item.kind ? storedRecords.filter((r) => r.kind === "revision" && r.revisionOf === item.id)
-    .map((r) => ({ ...r.snapshot, files: r.files })) : item.history || [];
+    .map((r) => ({ ...r.snapshot, files: r.files })) : (item.history || []).filter((p) => p.group === group);
   const container = el("div", "stack");
   for (const prior of [...history].sort((a, b) => b.updated - a.updated)) {
     const details = el("details");
@@ -204,7 +206,7 @@ async function trash(item) {
 }
 function recycleBin() {
   results.replaceChildren();
-  for (const item of [...projectStore, ...storedRecords].filter((r) => r.removed)) {
+  for (const item of [...projectStore.filter((p) => p.group === group), ...storedRecords].filter((r) => r.removed)) {
     const row = el("div", "paper row-tools");
     row.append(el("strong", "", headingOf(item)), el("small", "", new Date(item.updated).toLocaleString()));
     if (!item.kind || item.title || item.name || item.text || item.version) row.append(button("恢复", () => runAction(async () => {
@@ -260,7 +262,7 @@ function globalSearch() {
 }
 function quickCreate() {
   const grid = el("div", "stack");
-  for (const [label, action] of [["随手记　⌘ /", quickCapture], ["待办", () => editTodo()], ["工作日志", () => openEntry("logs")],
+  for (const [label, action] of [["随手记　⌘ /", quickCapture], ["待办", () => editTodo()], [sections.logs[0], () => openEntry("logs")],
     ["反馈", () => openEntry("feedback")], ["项目", () => edit()], ["知识", () => workEntry("knowledge")]]) {
     grid.append(button(label, () => { drawer.close(); action(); }));
   }

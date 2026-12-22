@@ -38,26 +38,26 @@ function lastBackup() {
   return last ? new Date(last).toLocaleString() : "暂无备份";
 }
 function showBackupStatus() {
-  const bytes = storedRecords.reduce((sum, r) => sum + (r.files || []).reduce((n, file) => n + file.size, 0), 0);
+  const bytes = allRecords.reduce((sum, r) => sum + (r.files || []).reduce((n, file) => n + file.size, 0), 0);
   resume.hidden = !folder || !autoStatus;
   $("#backup-settings").textContent = folder ? "更换或关闭" : "自动备份";
   const auto = folder ? (secureBackup ? "加密目录 " : "明文目录 ") + folder.name + " · " + (autoStatus || "已开启") : "目录自动备份未开启";
   backupInfo.textContent = "附件含历史 " + fileSize(bytes) + "　最近备份 " + lastBackup() + "　" + auto;
   const note = $("#backup-note");
   const stale = Date.now() - preference("lastBackup", 0) > 7 * dayMs;
-  note.hidden = demo || (!autoStatus && (!stale || !projectStore.length && !storedRecords.length));
+  note.hidden = demo || (!autoStatus && (!stale || !projectStore.length && !allRecords.length));
   note.replaceChildren(button(autoStatus || "上次备份已超过 7 天或尚未备份 · 设置备份", () => $("#backup").click()));
 }
-async function directoryHandle(value) {
+async function directoryHandle(value, name = "folder") {
   const request = indexedDB.open("AIAssistant.directory", 1);
   request.onupgradeneeded = () => request.result.createObjectStore("settings");
   const db = await requestResult(request);
   try {
     const tx = db.transaction("settings", "readwrite");
     const store = tx.objectStore("settings");
-    if (value === undefined) return await requestResult(store.get("folder"));
-    if (value) store.put(value, "folder");
-    else store.delete("folder");
+    if (value === undefined) return await requestResult(store.get(name));
+    if (value) store.put(value, name);
+    else store.delete(name);
     await new Promise((resolve, reject) => {
       tx.oncomplete = resolve;
       tx.onabort = () => reject(tx.error);
@@ -71,13 +71,14 @@ async function initBackup() {
       ({ folder, secureBackup, profile } = config);
       if (secureBackup) autoStatus = "恢复加密自动备份 · 请输入口令";
       else if ((await folder.queryPermission({ mode: "readwrite" })) !== "granted") autoStatus = "自动备份需要重新授权";
-      else if (projectStore.length || storedRecords.length) scheduleBackup();
+      else if (projectStore.length || allRecords.length) scheduleBackup();
     }
   } catch { autoStatus = "无法读取自动备份目录，请重新选择。"; }
   showBackupStatus();
 }
 function scheduleBackup() {
   if (demo) return;
+  scheduleCloudSync();
   showBackupStatus();
   if (!folder) return;
   clearTimeout(autoTimer);
