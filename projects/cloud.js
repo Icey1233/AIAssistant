@@ -3,6 +3,7 @@
 // Only the encrypted snapshots and content-addressed attachments live in OSS.
 // Keep the signing endpoint and browser credentials out of local/remote backups.
 const cloudRoot = "aiassistant/v1/";
+const cloudEndpoint = "https://aiassistant-sts-velksvyxre.cn-beijing.fcapp.run/";
 const cloudSessionKey = "oss-connection";
 let cloudSession;
 let cloudTimer;
@@ -334,7 +335,7 @@ function configureCloud() {
     scheduleCloudSync();
   });
   recordFields.append(el("p", "full", "同步工作和生活两个空间的项目、记录、附件和历史，含已存账号与密码。首次连接会建立加密目录，其他设备请填写相同的口令。"));
-  field("endpoint", "签发函数 HTTPS 地址", "url", "", true, true);
+  field("endpoint", "签发函数 HTTPS 地址", "url", cloudEndpoint, true, true);
   field("token", "配对密钥", "password", "", true, true).autocomplete = "off";
   const phrase = field("phrase", "同步口令（自行设定，丢失无法找回）", "password", "", true, true);
   phrase.autocomplete = "new-password";

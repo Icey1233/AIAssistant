@@ -8,12 +8,10 @@ const policy = require("./storage-policy.json");
 
 const origin = "https://icey1233.github.io";
 const expected = readFileSync(path.join(__dirname, "pairing.sha256"));
+// FC's HTTP gateway supplies the CORS headers. A second Allow-Origin breaks browser requests.
 const headers = {
   "Content-Type": "application/json; charset=utf-8",
   "Cache-Control": "no-store",
-  "Access-Control-Allow-Origin": origin,
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
   "Vary": "Origin",
 };
 
