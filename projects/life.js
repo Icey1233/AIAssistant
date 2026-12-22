@@ -468,6 +468,10 @@ function focusCaption(item, clock) {
   return time ? "现在　" + time : "有空时";
 }
 
+function lifeNote(item) {
+  return (item.kind === "todo" ? item.text : item.note)?.trim();
+}
+
 function lifeHero(day, queue, item, clock) {
   const banner = el("header", "life-hero");
   const pic = el("img", "day-print");
@@ -480,11 +484,14 @@ function lifeHero(day, queue, item, clock) {
   const actions = el("div", "row-tools");
   const heading = el("h1");
   const stamp = el("small", "", date);
+  caption.append(stamp, heading);
   if (item) {
     stamp.append(el("span", "", focusCaption(item, clock)));
     const inspect = button(item.title, () => preview(item));
     inspect.title = "查看详情";
     heading.append(inspect);
+    const note = lifeNote(item);
+    if (note) caption.append(button(note, () => preview(item), "life-focus-note"));
     const done = button("完成", async () => {
       done.disabled = true;
       lifeChoice = "";
@@ -510,7 +517,7 @@ function lifeHero(day, queue, item, clock) {
     actions.append(button("写日记", () => openEntry("logs"), "primary"),
       button("添加待办", () => editTodo(null, { plan: today })));
   }
-  caption.append(stamp, heading, actions);
+  caption.append(actions);
   banner.append(pic, caption);
   return banner;
 }
@@ -608,7 +615,11 @@ function lifeTimeline(day, plan, tasks, chores, current, clock) {
       list.append(button("完成这个时段", () => completeTogether(items, day), "primary"));
       showDrawer(shortDay(day) + "　" + item.time, list);
     }, "life-next");
-    row.append(el("time", "", item.time || "待办"), el("span", "", item.title));
+    const label = el("span", "life-next-label");
+    label.append(el("span", "", item.title));
+    const note = lifeNote(item);
+    if (note) label.append(el("span", "life-next-note", note));
+    row.append(el("time", "", item.time || "待办"), label);
     if (items.length > 1) row.append(el("small", "", "另 " + (items.length - 1) + " 件"));
     panel.append(row);
   }
