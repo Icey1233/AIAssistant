@@ -140,6 +140,7 @@ function workEntry(kind, original, seed = {}) {
     if (kind === "release") entry.title = entry.version + " · " + entry.channel + " · " + entry.state;
     if (kind === "environment") entry.title = "Unity " + entry.unity + " · " + entry.platform;
     await persist([entry]);
+    if (kind === "inbox") mailTab = "notes";
     refreshView();
   });
   if (kind === "inbox" || kind === "knowledge") {

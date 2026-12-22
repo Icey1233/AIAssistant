@@ -12,7 +12,12 @@ from tempfile import TemporaryDirectory
 source = Path(__file__).resolve().parent
 home = Path.home() / "Library/Application Support/AIAssistant"
 home.mkdir(parents=True, exist_ok=True, mode=0o700)
-target = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else home / "aiassistant-sts.zip"
+mail = "--mail" in sys.argv[1:]
+if mail:
+    source = source / "mail"
+target = home / ("aiassistant-mail.zip" if mail else "aiassistant-sts.zip")
+if len(sys.argv) > 1 and not mail:
+    target = Path(sys.argv[1]).resolve()
 if target.suffix != ".zip" or source.parent in target.parents:
     sys.exit("请将 .zip 部署包保存到网站目录之外。")
 
@@ -27,9 +32,14 @@ if len(token) != 43 or key.is_symlink() or key.stat().st_mode & 0o077:
 
 with TemporaryDirectory() as folder:
     stage = Path(folder)
-    for name in ("index.js", "package.json", "package-lock.json", "storage-policy.json"):
+    for name in ("index.js", "package.json", "package-lock.json"):
         shutil.copyfile(source / name, stage / name)
     subprocess.run(["npm", "ci", "--omit=dev", "--ignore-scripts", "--no-fund", "--no-audit"], cwd=stage, check=True)
-    (stage / "pairing.sha256").write_bytes(hashlib.sha256(token).digest())
+    if mail:
+        proof = hashlib.sha256(b"aiassistant/mail/v1:" + token).hexdigest().encode()
+        (stage / "mail.sha256").write_bytes(hashlib.sha256(proof).digest())
+    else:
+        shutil.copyfile(source / "storage-policy.json", stage / "storage-policy.json")
+        (stage / "pairing.sha256").write_bytes(hashlib.sha256(token).digest())
     shutil.make_archive(str(target.with_suffix("")), "zip", folder)
 print("已生成", target)

@@ -307,6 +307,7 @@ async function initCloudSync() {
     if (!saved || cloudSession) return;
     const bytes = await cloudDecrypt(saved.key, saved.endpoint, await saved.sealed.arrayBuffer());
     cloudSession = { ...saved, token: new TextDecoder().decode(bytes), cache: new Map() };
+    resetMail();
     if (section === "settings") preferences();
     await syncCloud();
   } catch {
@@ -331,6 +332,7 @@ function configureCloud() {
     }
     remember("cloudDevice", session.id);
     cloudSession = session;
+    resetMail();
     preferences();
     scheduleCloudSync();
   });
@@ -361,6 +363,7 @@ function cloudPanel() {
       try {
         await directoryHandle(null, cloudSessionKey);
         cloudSession = null;
+        resetMail();
         clearTimeout(cloudTimer);
         setCloudStatus("尚未连接");
         preferences();

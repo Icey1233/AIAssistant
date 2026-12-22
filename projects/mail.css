@@ -1,0 +1,41 @@
+#mail-sync { margin-left: auto; font-size: 13px; padding: 7px 13px; }
+#mail-accounts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.mail-account { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 8px; background: var(--page); }
+.mail-account button { flex-shrink: 0; font-size: 13px; }
+.mail-info { display: grid; gap: 3px; min-width: 0; margin-right: auto; }
+.mail-info strong { font-size: 14px; }
+.mail-info small { font-size: 12px; }
+.mail-info .mail-address { text-align: left; overflow: hidden; text-overflow: ellipsis; display: block; color: var(--muted); }
+.mail-info .mail-error { color: var(--accent); }
+.mail-tabs button { font-size: 14px; padding: 7px 11px; color: var(--muted); border-radius: 7px; }
+.mail-tabs button[aria-pressed="true"], .modules .mail-badge { background: var(--pale); color: var(--blue); font-weight: 650; }
+.modules .mail-badge { margin-left: auto; font-size: 12px; padding: 1px 6px; border-radius: 8px; }
+#mail-tools input { flex: 1 1 180px; min-width: 0; }
+#mail-list { padding-block: 4px; min-width: 0; }
+#mail-list .mail-row {
+  display: grid; width: 100%; align-items: baseline; text-align: left; padding: 15px 0;
+  grid-template-columns: 122px minmax(0, 1fr) minmax(0, 2fr) auto; gap: 14px; font-size: 14px;
+}
+.mail-row + .mail-row { border-top: 1px solid var(--line); }
+.mail-row > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail-row strong { font-weight: 450; }
+.mail-row.unread strong { font-weight: 700; }
+.mail-row.unread small:first-child::before { content: "●"; color: var(--accent); margin-right: 6px; }
+.mail-row small:last-child { text-align: right; }
+.mail-empty { padding: 34px 0; text-align: center; }
+#mail-detail { overflow-wrap: anywhere; font-size: 14px; }
+#mail-detail .mail-body { white-space: pre-wrap; line-height: 1.8; color: var(--ink); }
+#mail-detail button { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+@media (max-width: 1060px) {
+  #mail-accounts { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .mail-account { padding: 8px 12px; }
+  .mail-info { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; }
+  .mail-info .mail-address { width: 100%; }
+}
+@media (max-width: 720px) {
+  #mail-list .mail-row { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
+  .mail-row strong { grid-row: 2; grid-column: 1 / -1; }
+  #mail-sync { margin: 0; }
+  .mail-tabs.row-tools { gap: 4px; }
+  .mail-tabs button { padding: 6px 7px; font-size: 13px; }
+}

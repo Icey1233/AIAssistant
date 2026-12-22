@@ -3,7 +3,7 @@
 const drawer = $("#drawer");
 const extraPages = {
   today: { render: renderToday, add: quickCapture },
-  inbox: { render: () => collection("inbox"), add: quickCapture },
+  inbox: { render: renderInbox, add: quickCapture },
   calendar: { render: renderCalendar, add: () => editTodo() },
   sop: { render: renderSops, add: () => editSop() },
   knowledge: { render: () => collection("knowledge"), add: () => workEntry("knowledge") },
@@ -13,7 +13,7 @@ const extraPages = {
   settings: { render: preferences },
 };
 const navigation = [
-  ["今天", ["today", "activity", "今日工作台", "", "随手记"], ["inbox", "archive", "收件箱", "先记下来，再整理到项目。", "随手记"],
+  ["今天", ["today", "activity", "今日工作台", "", "随手记"], ["inbox", "archive", "收件箱", "", "随手记"],
     ["todos", "check"], ["calendar", "clock", "工作日历", "", "新建待办"], ["sop", "list", "SOP 清单", "", "新建 SOP"]],
   ["项目", ["overview", "folder", "项目概览"], ["feedback", "list"], ["archive", "box"], ["performance", "chart"],
     ["knowledge", "spark", "技术知识库", "按现象、原因、解决办法和标签检索。", "记录问题"]],
