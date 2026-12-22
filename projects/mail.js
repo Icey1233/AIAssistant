@@ -11,6 +11,7 @@ const mailNames = Object.keys(mailProviders);
 const mailRoot = cloudRoot + "mail/";
 const mailboxes = new Map();
 const mailBusy = new Set();
+const mailBlocked = new Set();
 const mailErrors = new Map();
 let mailTimer;
 let mailNext = 0;
@@ -34,7 +35,11 @@ async function mailRequest(session, account, params) {
   checkMailSession(session);
   if (response.status === 401) throw new Error("邮件服务配对失败，请检查设备连接");
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || "邮箱请求失败");
+  if (!response.ok) {
+    if (params.action === "sync" && response.status === 422 && data.error?.startsWith("登录失败") &&
+        mailboxes.get(account.provider)?.account === account) mailBlocked.add(account.provider);
+    throw new Error(data.error || "邮箱请求失败");
+  }
   return data;
 }
 
@@ -89,12 +94,13 @@ function mergeMailbox(state, data) {
   return { ...state, folders, warning: data.warning, more, time: Date.now() };
 }
 
-async function saveMailbox(session, state) {
+async function saveMailbox(session, state, linking = false) {
   const { id } = state.account;
   const version = await cloudDigest(encoder.encode(JSON.stringify(state.folders)));
   if (version !== state.version) await mailPut(session, id + "/headers", state.folders, true);
   const { time, warning, more } = state;
   await mailPut(session, id + "/status", { version, time, warning, more });
+  if (linking) await mailPut(session, state.account.provider, state.account);
   checkMailSession(session);
   mailboxes.set(state.account.provider, { ...state, version });
 }
@@ -102,13 +108,15 @@ async function saveMailbox(session, state) {
 async function syncProvider(session, provider, force) {
   const account = await mailGet(session, provider);
   checkMailSession(session);
+  const cached = mailboxes.get(provider);
+  if (cached?.account.id !== account?.id) mailBlocked.delete(provider);
+  if (mailBlocked.has(provider)) throw new Error("登录失败，请更新专用密码");
   if (!account) {
     mailboxes.delete(provider);
     return;
   }
   const { id } = account;
   const status = await mailGet(session, id + "/status");
-  const cached = mailboxes.get(provider);
   let folders = {};
   if (status) {
     folders = cached?.account.id === id && cached.version === status.version
@@ -170,7 +178,10 @@ async function runMailbox(provider, action) {
 function checkMail(force = false, providers = mailNames) {
   if (demo || !cloudSession || document.hidden || !navigator.onLine) return;
   clearTimeout(mailTimer);
-  mailNext = Date.now() + mailInterval;
+  if (force) {
+    for (const provider of providers) mailBlocked.delete(provider);
+  }
+  mailNext = 0;
   return Promise.all(providers.map((provider) =>
     runMailbox(provider, (session) => syncProvider(session, provider, force))));
 }
@@ -179,11 +190,11 @@ function planMail() {
   clearTimeout(mailTimer);
   if (demo || !cloudSession || document.hidden || !navigator.onLine || mailBusy.size) return;
   const now = Date.now();
-  let due = mailNext || now;
+  let due = mailNext || now + mailInterval;
   for (const [provider, state] of mailboxes) {
     if (!mailErrors.has(provider)) due = Math.min(due, state.more ? now + 1000 : state.time + mailInterval);
   }
-  if (mailErrors.size) {
+  if ([...mailErrors.keys()].some((provider) => !mailBlocked.has(provider))) {
     const occupied = [...mailErrors.values()].includes("另一台设备正在同步");
     due = Math.min(due, now + (occupied ? 6000 : 60000));
   }
@@ -193,8 +204,9 @@ function planMail() {
 
 function resetMail() {
   mailboxes.clear();
+  mailBlocked.clear();
   mailErrors.clear();
-  mailNext = 0;
+  mailNext = Date.now();
   mailQuery = mailFilter = "";
   mailTab = "all";
   if ($("#mail-detail")) drawer.close();
@@ -204,7 +216,7 @@ function resetMail() {
 
 document.addEventListener("visibilitychange", planMail);
 window.addEventListener("online", () => {
-  mailNext = 0;
+  mailNext = Date.now();
   planMail();
   paintMail();
 });
@@ -218,17 +230,15 @@ function linkMailbox(provider) {
   beginDialog("连接" + label, "验证并同步", async (data) => {
     if (mailBusy.has(provider)) throw new Error("同步中，请稍后再试");
     const address = data.address.trim();
-    const account = { provider, address, id: current?.address === address ? current.id : crypto.randomUUID(),
+    const account = { provider, address, id: crypto.randomUUID(),
       password: provider === "gmail" ? data.password.replace(/\s/g, "") : data.password.trim() };
     const session = cloudSession;
     if (!session) throw new Error("请先连接云端设备");
     const response = await mailRequest(session, account, { action: "sync" });
     if (!recordDialog.open || !recordFields.contains(password)) return false;
-    const previous = mailboxes.get(provider);
-    const state = { account, folders: previous?.account.id === account.id ? previous.folders : {} };
-    const updated = mergeMailbox(state, response);
-    await mailPut(session, provider, account);
-    await saveMailbox(session, updated);
+    const updated = mergeMailbox({ account, folders: {} }, response);
+    await saveMailbox(session, updated, true);
+    mailBlocked.delete(provider);
     mailErrors.delete(provider);
     mailTab = "all";
     mailFilter = "";
@@ -250,6 +260,7 @@ async function unlinkMailbox(provider) {
   if (!confirm("断开" + mailProviders[provider][0] + "？所有已配对设备将停止同步此邮箱。")) return;
   await runMailbox(provider, async (session) => {
     await mailPut(session, provider, null);
+    mailBlocked.delete(provider);
     mailboxes.delete(provider);
     mailFilter = "";
   });

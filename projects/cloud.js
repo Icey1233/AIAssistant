@@ -31,6 +31,13 @@ async function loadCloudSdk() {
 
 async function cloudClient(session) {
   if (session.client && session.expires > Date.now() + 60000) return session.client;
+  if (!session.connecting) {
+    session.connecting = requestCloudClient(session).finally(() => { session.connecting = null; });
+  }
+  return session.connecting;
+}
+
+async function requestCloudClient(session) {
   await loadCloudSdk();
   const response = await fetch(session.endpoint, {
     method: "POST", credentials: "omit", redirect: "error", cache: "no-store",
