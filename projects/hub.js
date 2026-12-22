@@ -2,6 +2,9 @@
 
 const drawer = $("#drawer");
 const extraPages = {
+  meals: { render: renderMeals, add: addMealRecipe },
+  cats: { render: renderCats, add: () => editCat() },
+  fitness: { render: renderFitness },
   house: { render: renderHouse, add: () => lifeEdit({ category: "chore" }) },
   pantry: { render: renderPantry },
   packing: { render: renderPacking, add: () => lifeEdit({ category: "check" }) },

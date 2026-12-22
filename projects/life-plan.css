@@ -1,0 +1,58 @@
+.plan-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px clamp(12px, 2vw, 26px);
+  margin: 14px 0 5px;
+}
+.plan-bar input { width: auto; max-width: 100%; }
+.plan-bar .life-link, .life-line .plan-action { color: var(--muted); min-height: 36px; }
+.plan-bar .life-link:hover, .life-line .plan-action:hover { color: var(--accent); }
+.plan-mode {
+  font-size: 13px;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  padding: 6px 13px;
+  border-radius: 22px;
+}
+.plan-mode svg { width: 16px; }
+.plan-mode[aria-pressed=true] { background: var(--accent); color: var(--page); }
+.plan-bar .life-fold { border: none; min-width: 0; margin-left: auto; }
+.plan-bar .life-fold[open] { width: 100%; }
+.plan-bar summary { font-size: 13px; color: var(--muted); padding: 8px 0; gap: 6px; }
+.plan-bar summary strong { font-weight: 400; }
+.plan-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.plan-text small { display: block; margin-top: 4px; }
+.life-caption .row-tools .plan-action { background: #f5efdcc2; }
+.plan-digest {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr 1fr;
+  margin: 12px 0;
+  padding: 10px 0;
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  border-radius: 14px;
+}
+.plan-digest button {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 16px;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  padding: 7px clamp(12px, 1.5vw, 24px);
+  text-align: left;
+  color: var(--accent);
+}
+.plan-digest button + button { border-left: 1px solid var(--line); border-radius: 0; }
+.plan-digest button:hover strong { text-decoration: underline; text-underline-offset: 4px; }
+.plan-digest small { display: block; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-digest span { min-width: 0; }
+.plan-digest button > :last-child { opacity: .55; }
+@media (max-width: 840px) {
+  .plan-digest { grid-template-columns: minmax(0, 1fr); padding: 4px 0; }
+  .plan-digest button + button { border-left: none; }
+  .plan-digest button span { display: flex; align-items: baseline; gap: 12px; }
+  .plan-digest strong { flex: none; font-size: 13px; }
+  .plan-bar .life-fold { margin-left: 0; }
+  .life-schedule .life-line { flex-wrap: wrap; gap: 7px; }
+  .life-schedule .life-name { min-width: 86px; }
+}

@@ -8,7 +8,7 @@ const lifeCycles = ["每日", "工作日", "每周", "指定多天", "周末", "
   "每季度", "每半年", "每年", "每两年", "手动", "暂停"];
 const lifeDayModes = ["正常上班", "加班晚归", "休息日"];
 const lifeDayTypes = [...lifeDayModes, "上班日", "次日上班", "非晚归日", "上班后的休息日"];
-const lifeTextFields = ["area", "section", "place", "note", "related", "time", "endTime", "dayType"];
+const lifeTextFields = ["area", "section", "place", "note", "related", "time", "endTime", "dayType", "route", "onDay", "essential"];
 const lifeEditableFields = ["title", ...lifeTextFields, "cycle", "weekday", "weekdays", "checked", "marks", "order",
   "author", "reading", "bookPage", "bookPages"];
 
@@ -33,6 +33,9 @@ function validateLife(item) {
   }
   if (item.cycle !== undefined && !lifeCycles.includes(item.cycle)) throw new Error("请选择重复周期。");
   if (item.dayType && !lifeDayTypes.includes(item.dayType)) throw new Error("请选择适用的日子。");
+  if (item.onDay && !validDay(item.onDay)) throw new Error("请检查清单日期。");
+  if (item.route && !["training", "gym", "direct", "rain"].includes(item.route)) throw new Error("出行条件无效。");
+  if (item.essential && item.essential !== "保留") throw new Error("保底设置无效。");
   if (item.category === "book") {
     if (item.reading !== undefined && typeof item.reading !== "boolean") throw new Error("请检查阅读状态。");
     for (const page of [item.bookPage, item.bookPages]) {
@@ -164,6 +167,12 @@ function lifeEdit(item = { category: "note" }) {
   }
   const daysPicker = el("div", "full life-weekdays");
   if (scheduled) {
+    if (category === "check") {
+      field("onDay", "仅这一天（留空则按规则重复）", "date", item.onDay, false, true);
+      field("route", "出行条件", [["", "不限"], ["gym", "去健身房"], ["direct", "直接上班"], ["rain", "下雨"]], item.route);
+    } else if (!item.route) {
+      field("essential", "保底模式", [["", "暂时跳过"], ["保留", "保留"]], item.essential, false, true);
+    }
     field("dayType", "适用日", [["", "不限"], ...lifeDayTypes], item.dayType, false, true);
     const cycle = field("cycle", "重复周期", lifeCycles, item.cycle || (category === "chore" ? "每周" : "每日"));
     const days = [["0", "不限"], ...Array.from("一二三四五六日", (d, i) => [String(i + 1), "周" + d])];

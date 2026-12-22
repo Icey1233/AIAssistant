@@ -27,6 +27,7 @@ let detailProject = null;
 let records = [];
 let allRecords = [];
 let storedRecords = [];
+const personalKinds = ["life", "lifeDay", "meal", "cat", "fitness"];
 function setRecords(entries) {
   // Older todos can link both spaces. Keep these and their completion logs out of work presentations.
   const personalIds = new Set(projectStore.filter((p) => p.group === "personal").map((p) => p.id));
@@ -34,7 +35,7 @@ function setRecords(entries) {
     (r.group === "personal" || r.links?.some((link) => personalIds.has(link.id)))).map((r) => r.id));
   allRecords = entries.map((r) => {
     const item = r.snapshot || r;
-    const privateItem = item.kind === "life" || item.kind === "lifeDay" || item.group === "personal" || privateTodos.has(item.id) || privateTodos.has(item.todoId) ||
+    const privateItem = personalKinds.includes(item.kind) || item.group === "personal" || privateTodos.has(item.id) || privateTodos.has(item.todoId) ||
       personalIds.has(item.projectId) || item.links?.some((link) => personalIds.has(link.id));
     if (!privateItem || (r.group === "personal" && item.group === "personal")) return r;
     const entry = { ...r, group: "personal" };
@@ -160,13 +161,15 @@ function decodeRecords(items) {
   const ids = new Set();
   return items.map((entry) => {
     if (typeof entry.id !== "string" || !entry.id || ids.has(entry.id) ||
-        !["logs", "feedback", "follow", "archive", "retire", "report", "settings", "document", "metrics", "sample", "resource", "contact", "todo", "revision", "inbox", "knowledge", "release", "environment", "template", "commit", "reportTemplate", "sop", "life", "lifeDay"].includes(entry.kind) ||
+        !["logs", "feedback", "follow", "archive", "retire", "report", "settings", "document", "metrics", "sample", "resource", "contact", "todo", "revision", "inbox", "knowledge", "release", "environment", "template", "commit", "reportTemplate", "sop", ...personalKinds].includes(entry.kind) ||
         !Object.hasOwn(groups, entry.group) || !Number.isSafeInteger(entry.updated) ||
         !validDay(entry.day) || !Array.isArray(entry.files)) throw new Error("记录格式错误");
     ids.add(entry.id);
     if (entry.kind === "life") validateLife(entry);
-    if (entry.kind === "lifeDay" && (entry.group !== "personal" || entry.id !== "lifeDay:" + entry.day ||
-        (entry.mode !== "" && !lifeDayModes.includes(entry.mode)))) throw new Error("生活作息日期设置无效");
+    if (entry.kind === "lifeDay") validateLifeDay(entry);
+    if (entry.kind === "meal") validateMeal(entry);
+    if (entry.kind === "cat") validateCat(entry);
+    if (entry.kind === "fitness") validateFitness(entry);
     if (entry.kind === "settings" && (!Number.isInteger(entry.dueDay) || entry.dueDay < 1 || entry.dueDay > 31)) {
       throw new Error("提交日无效");
     }

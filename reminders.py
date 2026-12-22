@@ -15,8 +15,7 @@ FOLDER = Path.home() / "Library/Application Support/AIAssistant"
 AGENT = Path.home() / "Library/LaunchAgents" / (LABEL + ".plist")
 SUMMARY = FOLDER / "counts.json"
 BREAK = "喝水，起来走走"
-TIMES = [(9, 30, "早计划"), (10, 30, BREAK), (15, 30, BREAK),
-         (18, 30, "工作收尾"), (22, 30, "生活复盘")]
+TIMES = [(9, 30, "早计划"), (10, 30, BREAK), (15, 30, BREAK), (18, 30, "工作收尾")]
 
 
 def save_counts(data):
@@ -59,14 +58,10 @@ def reminder(now, counts):
     current = counts["date"] == now.date().isoformat()
     if title == "早计划":
         line = f"工作待办 {counts['company']} · 生活待办 {counts['personal']}"
-    elif title == "工作收尾":
+    else:
         line = f"待办 {counts['company']} · 待跟进 {counts['feedback']}"
         if current:
             line += f" · 今日完成 {counts['finished']}"
-    else:
-        line = f"待办 {counts['personal']}"
-        if current:
-            line += f" · 今日完成 {counts['personalFinished']}"
     return title, line if current else "上次同步 · " + line
 
 

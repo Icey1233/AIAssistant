@@ -1,6 +1,6 @@
 "use strict";
 
-const adjustableLifeFields = ["title", "section", "related", "cycle", "weekday", "weekdays", "time", "endTime", "note", "order", "dayType"];
+const adjustableLifeFields = ["title", "section", "related", "cycle", "weekday", "weekdays", "time", "endTime", "note", "order", "dayType", "route", "essential"];
 
 function checkLifeAdjustment(change) {
   const { sourceKey, category, before, after } = change || {};
@@ -54,6 +54,21 @@ async function applyLifeAdjustments(data) {
     const next = { ...current, ...after, updated: Math.max(Date.now(), current.updated + 1) };
     validateLife(next);
     batch.push(next);
+  }
+  for (const profile of data.cats || []) {
+    const { title, sex, birthday, weight, day } = profile;
+    if (typeof title !== "string" || !title.trim() || !["公", "母", "未知"].includes(sex) ||
+        !validDay(day) || !validDay(birthday) || birthday > day) throw new Error("请核对猫咪档案。");
+    const id = "cat:profile:" + title.trim() + ":" + birthday;
+    if (ids.has(id)) continue;
+    if (catProfiles().some(cat => cat.title === title.trim())) throw new Error("猫咪已建档，请核对姓名。");
+    const base = { kind: "cat", group: "personal", updated: Date.now(), day, files: [] };
+    const cat = { ...base, id, title: title.trim(), type: "档案", sex, birthday };
+    const first = { ...base, id: id + ":weight:" + day, parent: id, title: "体重", type: "体重", weight };
+    validateCat(cat);
+    validateCat(first);
+    ids.add(id);
+    batch.push(cat, first);
   }
   if (batch.length) await persist(batch);
   return batch.length;

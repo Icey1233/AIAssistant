@@ -1,0 +1,96 @@
+.fitness-page { min-width: 0; max-width: 1050px; }
+.fitness-bar, .fitness-focus {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.fitness-bar { margin-bottom: 12px; }
+.fitness-bar button { min-height: 36px; min-width: 32px; }
+.fitness-bar strong, .fitness-progress, .fitness-dates, .fitness-history time { font-variant-numeric: tabular-nums; }
+.fitness-week {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: clamp(24px, 4vw, 52px);
+  align-items: center;
+  padding: 22px clamp(20px, 3vw, 40px);
+  border-radius: 12px;
+  background: var(--soft);
+}
+.fitness-progress { color: var(--accent); }
+.fitness-progress strong { font: 600 54px/1.1 var(--paper-type); padding-right: 8px; }
+.fitness-progress small { display: block; margin-top: 8px; }
+.fitness-dates { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.fitness-dates button {
+  display: grid;
+  justify-items: center;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  padding: 8px 0;
+  gap: 6px;
+  min-width: 0;
+  border-radius: 9px;
+}
+.fitness-dates button:hover, .fitness-dates button[aria-pressed=true] { background: var(--surface); }
+.fitness-dates button[aria-pressed=true] { box-shadow: 0 0 0 1px var(--accent); }
+.fitness-dates b { color: var(--ink); font-size: 17px; line-height: 32px; width: 32px; border-radius: 50%; }
+.fitness-dates button[data-state=已练] b { background: var(--accent); color: var(--page); }
+.fitness-dates button[data-state=计划] b { color: var(--accent); box-shadow: inset 0 0 0 1px; }
+.fitness-dates button[aria-current] span:first-child { color: var(--accent); font-weight: 700; }
+.fitness-focus { padding: 24px 0; border-bottom: 1px solid var(--line); }
+.fitness-focus > div:first-child { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+#desk .fitness-page h2 { font: 700 21px/1.5 var(--paper-type); }
+.fitness-focus .fitness-details { margin-top: 12px; }
+.fitness-details { display: grid; gap: 6px; overflow-wrap: anywhere; font-size: 15px; }
+.fitness-details span { font-size: 14px; }
+#desk .fitness-details p { margin: 0; white-space: pre-line; }
+.fitness-history { padding-top: 26px; }
+.fitness-history article {
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: 110px minmax(0, 1fr) auto;
+  padding-block: 14px;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.fitness-history time { font-size: 13px; color: var(--muted); }
+#record-fields .fitness-plan-day {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 12px;
+}
+.fitness-plan-day span { color: var(--muted); font-weight: 400; }
+.fitness-plan-day select { margin-top: 0; }
+.fitness-exercises { display: grid; gap: 9px; }
+.fitness-exercise {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)) 32px;
+  gap: 6px;
+}
+#record-fields .fitness-exercise input { min-width: 0; margin: 0; padding-inline: 8px; }
+.fitness-exercise button { color: var(--muted); }
+.fitness-exercise button:hover { color: var(--red); }
+@media (max-width: 720px) {
+  .fitness-week { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 14px 10px; }
+  .fitness-progress { display: flex; align-items: baseline; padding: 0 5px; }
+  .fitness-progress strong { font-size: 38px; }
+  .fitness-progress small { margin-left: auto; }
+  .fitness-dates b { font-size: 15px; line-height: 26px; width: 26px; }
+  .fitness-focus, .fitness-history { padding-block: 18px; }
+  .fitness-history article { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+  .fitness-history .fitness-details { grid-column: 1 / -1; }
+  .fitness-history article button { grid-area: 1 / 2; }
+}
+@media (max-width: 480px) {
+  .fitness-exercise { grid-template-columns: repeat(3, minmax(0, 1fr)) 32px; }
+  .fitness-exercise input:first-child { grid-column: 1 / 4; }
+  .fitness-exercise button { grid-area: 1 / 4; }
+  .fitness-exercise + .fitness-exercise { border-top: 1px solid var(--line); padding-top: 10px; }
+}
+@media (max-width: 375px) {
+  #record-fields .fitness-plan-day { grid-template-columns: 1fr auto; gap: 4px; }
+  .fitness-plan-day span { display: none; }
+}

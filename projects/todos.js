@@ -145,6 +145,9 @@ function editTodo(original, source, selectedProject) {
   field("state", "状态", todoStates.slice(1), original ? todoState(original) : "未开始");
   field("plan", "计划日期", "date", original?.plan ?? source?.plan);
   field("due", "截止日期", "date", original?.due ?? source?.due);
+  if (group === "personal") {
+    field("pack", "随清单提醒", [["", "根据标题识别"], ["出门", "出门时"], ["回家", "回家时"], ["无", "不提醒"]], original?.pack, false, true);
+  }
   field("repeat", "完成后重复", repeatChoices, original?.repeat || source?.repeat);
   field("minutes", "已用时间（分钟）", "number", original?.minutes || 0).min = 0;
   field("contactId", "对接人", [["", "未指定"], ...colleagues().map((p) => [p.id, p.name + " " + p.role])],

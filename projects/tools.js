@@ -66,7 +66,7 @@ function preferences() {
     button("清除配置", () => { remember("ai", {}); setCodexSession(null); preferences(); }));
   results.replaceChildren(view, ai);
   if (!demo) results.prepend(cloudPanel());
-  if (!demo) results.append(box("Mac 定时提醒", el("p", "", "每天 09:30 早计划 · 18:30 工作收尾 · 22:30 生活复盘"),
+  if (!demo) results.append(box("Mac 定时提醒", el("p", "", "每天 09:30 早计划 · 18:30 工作收尾"),
     el("p", "", "上班日 10:30、15:30 喝水和活动"),
     el("small", "", "连接本机后同步数量和调休日期。关闭网页后按上次同步的安排提醒，默认周一至周五上班。"),
     el("p", "sync-status", reminderStatus), button("重新同步数量", syncReminderCounts, "link-button")));

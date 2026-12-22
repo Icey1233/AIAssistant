@@ -3,6 +3,9 @@
 const $ = (selector) => document.querySelector(selector);
 const all = (selector) => [...document.querySelectorAll(selector)];
 const icons = {
+  meals: '<path d="M3 11h18a9 9 0 0 1-18 0Zm5 9h8M8 8c-3-3 2-3 0-6m5 6c-3-3 2-3 0-6m5 6c-3-3 2-3 0-6"/>',
+  cats: '<path d="M4 9 3 3l6 3a13 13 0 0 1 6 0l6-3-1 6c5 15-21 15-16 0Zm4 3v1m8-1v1m-5 2h2l-1 1Z"/>',
+  fitness: '<path d="M7 17 17 7M3 14l7 7M1 17l6 6M14 3l7 7M17 1l6 6M5 16l-2 2m5 1-2 2M16 5l2-2m1 5 2-2"/>',
   home: '<path d="M3 10l9-7 9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1Z"/>',
   book: '<path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5Q16 3 12 6v14"/>',
   compass: '<circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5Z"/>',

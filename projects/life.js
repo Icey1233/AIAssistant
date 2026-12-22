@@ -1,10 +1,12 @@
 "use strict";
 
-const lifePages = ["house", "packing", "pantry", "shelf", "principles", "routines"];
+const lifePages = ["house", "packing", "pantry", "shelf", "principles", "routines", "meals", "cats", "fitness"];
 const lifeNavigation = [
   ["日常", ["today", "home", "生活手帐"], ["todos", "check", "生活待办"], ["calendar", "clock", "生活日历", "", "新建待办"],
     ["inbox", "pencil", "随手记", "", "记一件事"]],
-  ["居家与出行", ["packing", "bag", "随身清单", "", "添加物品"], ["pantry", "box", "物品与采购"],
+  ["生活", ["meals", "meals", "一周饮食", "", "添加菜谱"], ["cats", "cats", "猫咪档案", "", "添加猫咪"],
+    ["fitness", "fitness", "健身记录"]],
+  ["居家与出行", ["packing", "bag", "出门与回家", "", "添加物品"], ["pantry", "box", "物品与采购"],
     ["house", "broom", "家务轮值", "", "添加家务"], ["routines", "activity", "日常作息", "", "添加作息"],
     ["sop", "list", "常用流程", "", "新建 SOP"]],
   ["我的空间", ["shelf", "book", "书架", "", "添加书籍"], ["logs", "document", "生活日记"],
@@ -51,6 +53,9 @@ function resetLifeView() {
   allRoutines = false;
   lifeChoice = "";
   resetPrinciples();
+  resetMeals();
+  resetCats();
+  resetFitness();
   lifeDraft = { text: "", kind: "inbox" };
   lifeSaved = null;
   packedDay = "";
@@ -100,6 +105,7 @@ function lifePeriod(item, day) {
   return day;
 }
 function lifeMarked(item, day) {
+  if (item.route === "training" && fitnessLog(day)) return day;
   const period = lifePeriod(item, day);
   return item.marks?.find(d => lifePeriod(item, d) === period);
 }
@@ -108,7 +114,7 @@ function standardLifeDay(day) {
 }
 
 function lifeDayMode(day) {
-  return records.find(r => r.kind === "lifeDay" && r.day === day)?.mode || standardLifeDay(day);
+  return daySettings(day).mode || standardLifeDay(day);
 }
 
 function dayMatches(type, day) {
@@ -128,9 +134,7 @@ function dayModeControl(day) {
     select.disabled = true;
     runAction(async () => {
       requireLifeSpace();
-      await persist([{ id: "lifeDay:" + day, kind: "lifeDay", group, day, updated: Date.now(),
-        files: [], mode: mode === normal ? "" : mode }]);
-      lifeChoice = "";
+      await updateLifeDay(day, { mode: mode === normal ? "" : mode });
     }).finally(() => {
       select.disabled = false;
       select.value = lifeDayMode(day);
@@ -141,7 +145,8 @@ function dayModeControl(day) {
   return select;
 }
 
-function lifeDue(item, day) {
+function baseLifeDue(item, day) {
+  if (item.onDay && item.onDay !== day) return false;
   if (item.cycle === "暂停" || !dayMatches(item.dayType, day)) return false;
   const { weekday, number } = lifeWeek(day);
   if (item.cycle === "手动") return false;
@@ -168,7 +173,8 @@ function lifeRepeatLabel(item) {
 }
 function lifeCycleLabel(item) {
   const repeat = item.cycle === "每日" && item.dayType ? "" : lifeRepeatLabel(item);
-  return [item.dayType, repeat, item.area, item.section].filter(Boolean).join(" · ");
+  const route = { gym: "健身日", direct: "非健身日", rain: "下雨", training: "跟随健身计划" };
+  return [item.onDay, route[item.route], item.dayType, repeat, item.area, item.section].filter(Boolean).join(" · ");
 }
 
 function lifeToggle(item, day, done) {
@@ -213,6 +219,10 @@ function lifeRow(item, day = today, caption = "") {
   const mark = el("input");
   mark.type = "checkbox";
   mark.checked = completed;
+  if (item.route === "training" && fitnessLog(day)) {
+    mark.disabled = true;
+    mark.title = "已记录训练，可在健身记录中修改";
+  }
   mark.setAttribute("aria-label", (completed ? "取消完成 " : "完成 ") + item.title);
   mark.onchange = async () => {
     mark.disabled = true;
@@ -266,7 +276,7 @@ function lifeImportDialog() {
     }
     if (rows?.format === "life-adjust-v1") {
       const count = await applyLifeAdjustments(rows);
-      lifeImportStatus = count ? "已调整 " + count + " 条作息和清单记录。" : "这份调整已经生效。";
+      lifeImportStatus = count ? "已调整 " + count + " 条生活记录。" : "这份调整已经生效。";
     } else {
       const count = await lifeImport(rows);
       lifeImportStatus = count ? "已导入 " + count + " 条生活记录。" : "清单已经导入过了。";
@@ -303,15 +313,16 @@ function renderPacking() {
     tab.setAttribute("aria-pressed", String(name === selectedPack));
     tabs.append(tab);
   }
-  main.append(tabs);
+  main.append(tabs, packControls(day));
   const list = items.filter(r => (r.section || "其他") === selectedPack);
-  const due = list.filter(item => item.cycle === "手动" ? dayMatches(item.dayType, day) : lifeDue(item, day));
+  const due = list.filter(item => lifeDue(item.cycle === "手动" ? { ...item, cycle: "每日" } : item, day));
   const left = due.filter(r => !lifeMarked(r,day));
   main.append(lifeHeading(shortDay(day) + (left.length ? " · 还差 " + left.length + " 件" : due.length ? " · 已备齐" : list.length ? " · 今天无需准备" : " · 新建一份清单"),
     "＋ 加到这份清单", () => lifeEdit({category:"check",section:selectedPack})));
   if (left.length) main.append(button("全部备齐",()=>completeTogether(left,day),"primary"));
   main.append(lifeUndoButton(day));
   main.append(...due.map(item => lifeRow(item, day)));
+  main.append(...packTasks(day));
   const later = list.filter(item => !due.includes(item));
   if (later.length) main.append(lifeGroup("later-" + selectedPack, "其他日期", later.map(item =>
     button(item.title + " · " + lifeCycleLabel(item), () => lifeEdit(item), "life-link"))));
@@ -386,7 +397,7 @@ function renderRoutines() {
   if (!allRoutines) heading.firstChild.after(dayModeControl(day));
   page.append(heading);
   if (!allRoutines) {
-    page.append(weekStrip());
+    page.append(weekStrip(), planBar(day));
     if (pickedDay) page.append(button("回到今天", () => goDay(today), "life-link"));
   }
   function entry(item) {
@@ -420,6 +431,8 @@ function lifeSchedule(items, day) {
     const rows = entries.map(item => {
       const line = lifeRow(item, day);
       line.prepend(el("time", "", item.time || "随时"));
+      if (item.route === "training") line.append(button("记录", () => editFitness(day), "life-link"));
+      if (!lifeMarked(item, day) && item.route !== "gym") line.append(planAction(item, day));
       return line;
     });
     const count = entries.filter(r => lifeMarked(r, day)).length;
@@ -504,6 +517,8 @@ function lifeHero(day, queue, item, clock) {
     done.prepend(icon("check"));
     actions.append(done);
     if (item.related) actions.append(button("打开清单", () => openPack(item.related)));
+    if (item.route === "training") actions.append(button("记录训练", () => editFitness(day)));
+    if (item.kind === "life" && item.route !== "gym") actions.append(planAction(item, day));
     if (queue.length > 1) actions.append(button("换一件", () => {
       lifeChoice = queue[(queue.indexOf(item) + 1) % queue.length].id;
       renderLife();
@@ -718,7 +733,7 @@ function renderLife() {
   const plan = lifeItems("routine").filter(r => lifeDue(r, day)).sort(byLifeTime);
   const chores = lifeItems("chore").filter(r => lifeDue(r, day)).sort(byLifeTime);
   const tasks = plannedTasks().filter(r => pickedDay ? r.plan === day || r.due === day : taskRank(r) < 5);
-  const queue = pickedDay ? [] : lifeSuggestions(plan, tasks, chores, clock);
+  const queue = pickedDay ? [] : lifeSuggestions(plan, daySettings(day).low ? [] : tasks, chores, clock);
   const wrap = el("section", "life-home");
   const current = queue.find(item => item.id === lifeChoice) || queue[0];
   const lead = el("div", "life-lead");
@@ -726,9 +741,9 @@ function renderLife() {
   wrap.append(lead);
   const undo = lifeUndoButton(day);
   if (undo) wrap.append(undo);
-  wrap.append(weekStrip());
+  wrap.append(planBar(day), weekStrip());
   if (showSchedule) wrap.append(lifeSchedule(plan, day));
-  wrap.append(lifeOverview(day, tasks, chores), lifeCapture(day));
+  wrap.append(lifeDigest(day), lifeOverview(day, tasks, chores), lifeCapture(day));
   const saved = records.find(r => r.id === lifeSaved);
   if (saved) {
     const label = saved.kind === "todo" ? "已添加待办" : saved.kind === "life" ? "已加入待买" : "已保存随手记";
