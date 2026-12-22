@@ -1068,7 +1068,18 @@ async function startRecords() {
   reportDay.value = today;
   const monthAnchor = Number(today.slice(-2)) <= submissionDay() ? addDays(monthStart(today), -1) : today;
   reportMonth.value = monthAnchor.slice(0, 7);
+  const launch = location.protocol === "file:" && location.hash.startsWith("#codex=");
+  const code = launch ? location.hash.slice(7) : "";
+  if (launch) history.replaceState(null, "", "#today");
   showSection();
+  if (launch) {
+    try {
+      await connectCodex(code, AbortSignal.timeout(6000));
+      if (!document.querySelector("dialog[open]")) $("#ask-assistant").click();
+    } catch (error) {
+      message($("#notice"), error.message);
+    }
+  }
 }
 window.addEventListener("DOMContentLoaded", () => {
   startRecords().catch((error) => {

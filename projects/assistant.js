@@ -79,21 +79,24 @@ function localCapture(text, kind, project) {
     source: source || "其他", type: /希望|建议|需求|想要/.test(text) ? "需求" : "问题" };
 }
 
-function capturePrompt(text, mode) {
-  const kind = mode === "auto" ? "todo（待办）、feedback（反馈）、logs（工作日志）之一" : mode;
+function captureInstructions(mode) {
+  const kind = mode === "auto" ? "todo（待办）、feedback（反馈）、logs（工作日志）、chat（普通对话）之一" : mode;
   return [
-    "把下方一句话整理为 JSON 对象，只输出 JSON。今天是 " + today + "，日期用 YYYY-MM-DD。",
+    "你是项目管理助手。只输出一个 JSON 对象，字段放在顶层。今天是 " + today + "，日期用 YYYY-MM-DD。",
     "kind 为 " + kind + "。缺少的信息留空，不虚构事实。",
+    mode === "auto" && '提问、闲聊和请求建议时直接回答，格式为 {"kind":"chat","answer":"你的回答"}。只有用户要记录工作时才生成记录。',
     "todo：title 事项、priority 高/中/低、plan 计划日期、due 截止日期、text 备注。",
     "feedback：title 简述、text 原话、source " + sources.join("/") + "、person 反馈人、type " + feedbackTypes.join("/") + "、day 收到日期。",
     "logs：text 工作内容、result 结果、blocker 卡点、next 下一步、day 工作日期。",
-    "原文：" + text,
-  ].join("\n");
+  ].filter(Boolean).join("\n");
 }
 
 // Accept only draft fields. IDs, ownership, files and persistence stay in the existing editors.
 function readCapture(answer, mode) {
   const data = JSON.parse(answer.trim().replace(/^\x60{3}(?:json)?\s*|\x60{3}$/gi, ""));
+  if (mode === "auto" && data?.kind === "chat" && typeof data.answer === "string" && data.answer.trim()) {
+    return { kind: "chat", answer: data.answer.trim() };
+  }
   const fields = { todo: ["title", "priority", "plan", "due", "text"],
     feedback: ["title", "text", "source", "person", "type", "day"], logs: ["text", "result", "blocker", "next", "day"] };
   if (typeof data?.kind !== "string" || !Object.hasOwn(fields, data.kind) || (mode !== "auto" && data.kind !== mode)) {
@@ -119,23 +122,24 @@ function setupAssistant() {
   const input = $("#assistant-input");
   const submit = $("#assistant-preview");
   const configButton = $("#assistant-config");
-  const parse = $("#assistant-parse");
+  const local = $("#assistant-local");
   const shortcuts = $("#assistant-shortcuts");
   const hint = $("#assistant-hint");
   let mode = "auto";
   let previous;
 
   function update() {
-    const config = preference("ai", {});
+    const config = aiConnection();
     const kind = mode === "auto" ? captureKind(input.value) : mode;
-    const chat = kind === "chat" && (mode !== "auto" || input.value.trim());
-    configButton.textContent = config.model ? config.model + " · 设置" : "本地录入 · 配置 AI";
-    configButton.title = config.endpoint || "设置模型、接口地址与密钥";
-    input.placeholder = mode === "chat" ? "输入问题，发送前可以核对内容…" : "用一句话记下待办、反馈或日志…";
-    submit.textContent = chat ? (config.endpoint ? "预览发送" : "配置 AI") : "生成" + (input.value.trim() ? captureModes[kind] : "") + "草稿";
-    hint.textContent = chat ? "确认后发送" : "本地识别";
-    parse.hidden = !config.endpoint || chat;
-    parse.disabled = submit.disabled = !input.value.trim();
+    configButton.textContent = config.model ? config.model + " · 设置" : "连接 Codex";
+    configButton.title = config.endpoint || "连接本机 Codex 或自定义接口";
+    input.placeholder = mode === "chat" ? "输入问题，发送前可以核对内容…" : "问个问题，或用一句话记下工作…";
+    submit.textContent = config.endpoint ? "预览发送" : "连接 AI";
+    hint.textContent = config.codex ? "本机 Codex" : config.endpoint ? "确认后发送" : "AI 未连接";
+    local.hidden = kind === "chat";
+    local.textContent = "本地记" + captureModes[kind];
+    local.disabled = !input.value.trim();
+    submit.disabled = !!config.endpoint && !input.value.trim();
     for (const item of shortcuts.children) item.setAttribute("aria-pressed", String(item.dataset.mode === mode));
   }
 
@@ -144,11 +148,12 @@ function setupAssistant() {
     previous = null;
     input.value = "";
     const intro = el("div", "assistant-intro");
-    intro.append(el("h3", "", "今天想记点什么？"), el("p", "", "试试这些说法，生成草稿后可以修改。"));
+    intro.append(el("h3", "", "今天想聊点什么？"), el("p", "", "可以直接提问，也可以把工作整理成草稿。"));
     for (const [key, glyph, example] of [
       ["todo", "check", "明天验证广告播放，高优先级"],
       ["feedback", "list", "策划小林反馈：首次加载时黑屏"],
       ["logs", "document", "今天修复了启动卡顿，首屏快了 0.5 秒"],
+      ["chat", "spark", "Unity 首屏加载慢，应该先测哪些指标？"],
     ]) {
       const choice = button("", () => {
         mode = key;
@@ -192,50 +197,53 @@ function setupAssistant() {
     }, { once: true });
   }
 
-  function review(text, project, extract) {
-    const config = preference("ai", {});
-    if (!config.endpoint) return configureAI(update);
+  function review(text, config) {
     const request = new AbortController();
     const choice = mode;
     const modal = el("dialog", "review assistant-review");
     const body = el("div", "stack");
     const prompt = el("textarea");
-    prompt.rows = 10;
-    prompt.setAttribute("aria-label", "完整发送内容");
-    prompt.value = extract ? capturePrompt(text, mode) : text;
+    prompt.rows = 5;
+    prompt.setAttribute("aria-label", "发送内容");
+    prompt.value = text;
+    const instructions = choice === "chat" ? "" : captureInstructions(choice);
     const cancel = button("取消", () => modal.close());
     const error = el("p");
     error.setAttribute("role", "alert");
     error.hidden = true;
     const send = button("确认发送", async () => {
       if (!prompt.value.trim()) return message(error, "请填写要发送的内容。");
-      const sent = prompt.value;
+      const question = prompt.value.trim();
+      const sent = instructions ? instructions + "\n原文：" + question : question;
       send.disabled = prompt.disabled = true;
       send.textContent = "处理中…";
       cancel.textContent = "停止";
       message(error);
       try {
-        const answer = await requestAI(config, [{ role: "user", content: sent }], request.signal);
+        let answer = await requestAI(config, [{ role: "user", content: sent }], request.signal);
         if (!modal.open) return;
-        if (extract) {
-          const { kind, draft } = readCapture(answer, choice);
-          modal.close();
-          editDraft(kind, draft, project, text);
-        } else {
-          modal.close();
-          append("我", sent, "question");
-          const row = append(config.model, answer, "answer");
-          const copy = button("复制回答", async () => {
-            try {
-              await copyText(answer);
-              copy.textContent = "已复制";
-            } catch (e) { copy.textContent = e.message; }
-          }, "link-button");
-          row.append(copy);
-          previous = { question: sent, answer };
-          input.value = "";
-          update();
+        if (instructions) {
+          const result = readCapture(answer, choice);
+          if (result.kind !== "chat") {
+            const project = captureProject(question, target.value);
+            modal.close();
+            return editDraft(result.kind, result.draft, project, question);
+          }
+          answer = result.answer;
         }
+        modal.close();
+        append("我", question, "question");
+        const row = append(config.model, answer, "answer");
+        const copy = button("复制回答", async () => {
+          try {
+            await copyText(answer);
+            copy.textContent = "已复制";
+          } catch (e) { copy.textContent = e.message; }
+        }, "link-button");
+        row.append(copy);
+        previous = { question, answer };
+        input.value = "";
+        update();
       } catch (e) {
         const reason = e instanceof SyntaxError ? "接口返回格式有误，请重试或改用本地录入。" : e.message;
         if (modal.open) message(error, reason);
@@ -247,7 +255,12 @@ function setupAssistant() {
       }
     }, "primary");
     body.append(el("h2", "", "核对发送内容"), el("small", "", config.model + " · " + config.endpoint));
-    if (!extract && previous) {
+    if (instructions) {
+      const detail = el("details");
+      detail.append(el("summary", "", "随消息发送的整理指令"), el("p", "", instructions));
+      body.append(detail);
+    }
+    if (previous && (choice === "chat" || choice === "auto")) {
       const include = button("附上上一轮问答", () => {
         if (prompt.disabled) return;
         prompt.value = "上一轮问题：\n" + previous.question + "\n上一轮回答：\n" + previous.answer + "\n\n本次问题：\n" + prompt.value;
@@ -264,16 +277,16 @@ function setupAssistant() {
     modal.showModal();
   }
 
-  function handle(extract) {
+  function handle(useLocal) {
     const text = input.value.trim();
+    const config = aiConnection();
+    if (!useLocal && !config.endpoint) return configureAI(update);
     if (!text) return;
     try {
+      if (!useLocal) return review(text, config);
       const kind = mode === "auto" ? captureKind(text) : mode;
-      if (!extract && kind === "chat") return review(text, null, false);
       const project = captureProject(text, target.value);
-      if (extract && kind === "feedback" && !project) throw new Error("请先在上方选择反馈所属的项目。");
-      if (extract) review(text, project, true);
-      else editDraft(kind, localCapture(text, kind, project), project, text);
+      editDraft(kind, localCapture(text, kind, project), project, text);
     } catch (e) {
       append("小助手", e.message, "saved");
     }
@@ -291,7 +304,7 @@ function setupAssistant() {
     }
   };
   submit.onclick = () => handle(false);
-  parse.onclick = () => handle(true);
+  local.onclick = () => handle(true);
   configButton.onclick = () => configureAI(update);
   $("#assistant-reset").onclick = start;
   $("#ask-assistant").onclick = () => {

@@ -83,6 +83,8 @@
 #assistant-hint { margin-right: auto; }
 #assistant-preview { min-height: 36px; padding-inline: 12px; font-size: 13px; }
 .assistant-review small { overflow-wrap: anywhere; }
+.assistant-review summary { color: var(--blue); cursor: pointer; font-size: 13px; }
+.assistant-review details p { white-space: pre-wrap; font-size: 13px; line-height: 1.65; }
 .assistant-review textarea { width: 100%; font-size: 14px; line-height: 1.65; }
 .assistant-review .row-tools { justify-content: flex-end; gap: 18px; }
 @media (max-width: 1080px) {
@@ -95,6 +97,8 @@
   .assistant-scope { padding: 0 12px 12px; }
   .assistant-intro { padding-top: 6px; }
   #assistant-input { font-size: 16px; }
+  .assistant-controls { gap: 6px; flex-wrap: wrap; }
+  #assistant-local { font-size: 12px; }
   .site .wrap { gap: 8px; }
 }
 @media (max-height: 560px) {

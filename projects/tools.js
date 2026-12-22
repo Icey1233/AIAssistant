@@ -1,6 +1,50 @@
 "use strict";
 
 let apiKey = "";
+const bridgeUrl = "http://127.0.0.1:43176";
+let codexSession;
+try { codexSession = JSON.parse(sessionStorage.getItem("codexSession")); } catch {}
+
+function aiConnection() {
+  if (!codexSession) return preference("ai", {});
+  return { model: codexSession.model, endpoint: codexSession.host, codex: true };
+}
+
+function setCodexSession(session) {
+  codexSession = session;
+  apiKey = "";
+  try {
+    if (session) sessionStorage.setItem("codexSession", JSON.stringify(session));
+    else sessionStorage.removeItem("codexSession");
+  } catch {
+    message($("#notice"), "浏览器限制了会话存储，刷新后需重新连接。");
+  }
+}
+
+async function callCodex(path, code, body, signal) {
+  let response;
+  try {
+    response = await fetch(bridgeUrl + path, {
+      method: "POST", credentials: "omit", redirect: "error", signal,
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + code },
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new Error("无法连接本机 Codex。请启动「启动AI小助手.command」，并允许浏览器访问本机。");
+  }
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "本机连接失败，请重新连接。");
+  return result;
+}
+
+async function connectCodex(code, signal) {
+  if (!/^[\w-]{22}$/.test(code)) throw new Error("请复制终端显示的本次连接码。");
+  const { model, host } = await callCodex("/connect", code, {}, signal);
+  if (!model || !host) throw new Error("本机服务未返回模型信息。");
+  if (!signal.aborted) setCodexSession({ code, model, host });
+}
+
 function preferences() {
   const view = box("外观与操作");
   for (const [key, title] of [["night", "深色模式"], ["compact", "紧凑模式"]]) {
@@ -13,33 +57,65 @@ function preferences() {
     view.append(label);
   }
   view.append(el("p", "", "⌘ / Ctrl + K 搜索　·　⌘ / Ctrl + J 快速创建　·　⌘ / Ctrl + / 随手记"));
-  const connection = preference("ai", {});
-  const ai = box("AI 接口", el("p", "", "使用兼容 Chat Completions 的接口，需支持浏览器跨域访问。密钥仅保存在当前页面内存。"),
+  const connection = aiConnection();
+  const ai = box("AI 接口", el("p", "", connection.codex ? "本机 Codex · " + connection.endpoint : "可连接本机 Codex 或兼容 Chat Completions 的接口。"),
     el("small", "", connection.model || "尚未配置"), button("配置接口", () => configureAI(preferences), "link-button"),
-    button("清除配置", () => { remember("ai", {}); apiKey = ""; preferences(); }));
+    button("清除配置", () => { remember("ai", {}); setCodexSession(null); preferences(); }));
   results.replaceChildren(view, ai);
   if (!demo) results.append(box("数据备份", el("p", "", "本地存储 · " + location.origin + " · 最近备份 " + lastBackup()),
     button("管理备份", () => $("#backup").click(), "link-button")));
 }
 function configureAI(onSave) {
   const connection = preference("ai", {});
-  beginDialog("AI 接口", "保存设置", (data) => {
+  const request = new AbortController();
+  beginDialog("AI 接口", "保存设置", async (data) => {
+    if (data.service === "codex") {
+      await connectCodex(data.code.trim() || codexSession?.code || "", request.signal);
+      if (!request.signal.aborted) onSave();
+      return;
+    }
     const url = new URL(data.endpoint);
     if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname))) {
       throw new Error("请使用 HTTPS 或本机服务。");
     }
     if (url.username || url.password || url.search || url.hash) throw new Error("地址中请勿添加密钥、查询参数或片段。");
+    setCodexSession(null);
     apiKey = data.key.trim();
     remember("ai", { endpoint: url.href, model: data.model.trim() });
     onSave();
   });
-  field("endpoint", "完整请求地址", "url", connection.endpoint, true, true).placeholder = "https://…/v1/chat/completions";
-  field("model", "模型名称", "text", connection.model, true, true);
-  field("key", "API Key（可选）", "password", "", false, true).autocomplete = "off";
+  const service = field("service", "连接方式", [["codex", "本机 Codex"], ["custom", "自定义 Chat Completions"]],
+    codexSession || !connection.endpoint ? "codex" : "custom", true, true);
+  const help = el("p", "full", "在 Mac 上双击仓库里的「启动AI小助手.command」。自动打开的本地页会直接连接，其他页面可粘贴终端里的连接码。");
+  recordFields.append(help);
+  const code = field("code", "本次连接码", "password", "", false, true);
+  code.autocomplete = "off";
+  if (codexSession) code.placeholder = "已配对 " + codexSession.model + " · 留空可验证连接";
+  const endpoint = field("endpoint", "完整请求地址", "url", connection.endpoint, true, true);
+  endpoint.placeholder = "https://…/v1/chat/completions";
+  const model = field("model", "模型名称", "text", connection.model, true, true);
+  const key = field("key", "API Key（仅当前页面）", "password", "", false, true);
+  key.autocomplete = "off";
+  service.onchange = () => {
+    const local = service.value === "codex";
+    code.parentElement.hidden = code.disabled = help.hidden = !local;
+    for (const input of [endpoint, model, key]) input.parentElement.hidden = input.disabled = local;
+    recordForm.querySelector('[type="submit"]').textContent = local ? "连接 Codex" : "保存设置";
+  };
+  service.onchange();
+  recordDialog.addEventListener("close", () => request.abort(), { once: true });
   recordDialog.showModal();
 }
 
 async function requestAI(config, messages, signal) {
+  if (config.codex) {
+    const content = messages[0].content;
+    const body = typeof content === "string" ? { text: content } : {
+      text: content[0].text, image: content[1].image_url.url,
+    };
+    const result = await callCodex("/ask", codexSession.code, body, signal);
+    return result.text;
+  }
   const headers = { "Content-Type": "application/json" };
   if (apiKey) headers.Authorization = "Bearer " + apiKey;
   const response = await fetch(config.endpoint, { method: "POST", headers, credentials: "omit",
@@ -51,7 +127,7 @@ async function requestAI(config, messages, signal) {
 }
 
 function aiReview(input, apply, screenshot) {
-  const config = preference("ai", {});
+  const config = aiConnection();
   const panel = el("div", "stack full");
   if (!config.endpoint) {
     panel.append(el("p", "", "在「偏好与连接」设置 AI 接口后可直接生成草稿。"));
