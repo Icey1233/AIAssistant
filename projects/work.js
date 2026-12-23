@@ -343,14 +343,17 @@ function calendarCell(day, events) {
   function showDay() {
     const list = el("div", "stack day-agenda");
     if (!events.length) list.append(el("p", "", "当天暂无安排"));
+    if (group === "personal" && day <= today) list.append(button("查看打卡与补卡", () => openCheckins(day)));
     for (const event of events) list.append(calendarEvent(event, day, true));
     list.append(button("写日志", write, "primary"));
     showDrawer(day + " · " + events.length + " 项", list);
   }
 
   const heading = el("div", "calendar-day-head");
-  const number = button(dayNumber, events.length ? showDay : write, "day-number");
-  number.setAttribute("aria-label", day + (events.length ? "，查看 " + events.length + " 项" : "，写日志"));
+  const canCheck = group === "personal" && day <= today;
+  const number = button(dayNumber, events.length ? showDay : canCheck ? () => openCheckins(day) : write, "day-number");
+  const action = events.length ? "查看 " + events.length + " 项" : canCheck ? "查看打卡与补卡" : "写日志";
+  number.setAttribute("aria-label", day + "，" + action);
   const create = button("", write, "add-day-log");
   create.title = day + " 写日志";
   create.setAttribute("aria-label", create.title);

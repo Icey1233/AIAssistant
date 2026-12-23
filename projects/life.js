@@ -1,8 +1,9 @@
 "use strict";
 
-const lifePages = ["house", "packing", "pantry", "shelf", "principles", "routines", "meals", "cats", "fitness"];
+const lifePages = ["checkins", "house", "packing", "pantry", "shelf", "principles", "routines", "meals", "cats", "fitness"];
 const lifeNavigation = [
-  ["日常", ["today", "home", "生活手帐"], ["todos", "check", "生活待办"], ["calendar", "clock", "生活日历", "", "新建待办"],
+  ["日常", ["today", "home", "生活手帐"], ["checkins", "chart", "打卡记录"],
+    ["todos", "check", "生活待办"], ["calendar", "clock", "生活日历", "", "新建待办"],
     ["inbox", "pencil", "随手记", "", "记一件事"]],
   ["生活", ["meals", "meals", "一周饮食", "", "添加菜谱"], ["cats", "cats", "猫咪档案", "", "添加猫咪"],
     ["fitness", "fitness", "健身记录"]],
@@ -56,6 +57,7 @@ function resetLifeView() {
   resetMeals();
   resetCats();
   resetFitness();
+  resetCheckins();
   lifeDraft = { text: "", kind: "inbox" };
   lifeSaved = null;
   packedDay = "";
@@ -105,7 +107,7 @@ function lifePeriod(item, day) {
   return day;
 }
 function lifeMarked(item, day) {
-  if (item.route === "training" && fitnessLog(day)) return day;
+  if (isFitnessRoutine(item) && fitnessLog(day)) return day;
   const period = lifePeriod(item, day);
   return item.marks?.find(d => lifePeriod(item, d) === period);
 }
@@ -184,22 +186,26 @@ function lifeToggle(item, day, done) {
   return lifeUpdate(item, { marks });
 }
 
-function completeTogether(list, day) {
-  const pending = list.filter(r => !lifeMarked(r, day));
+function completeTogether(list, day, backfill = false) {
+  const pending = list.filter(r => backfill ? !r.marks?.includes(day) : !lifeMarked(r, day));
   return runAction(async () => {
     requireLifeSpace();
+    if (pending.some(item => records.find(r => r.id === item.id)?.updated !== item.updated)) {
+      throw new Error("打卡记录已变化，请刷新后再试。");
+    }
     const updates = pending.map(item => ({ ...item, updated: Math.max(Date.now(),item.updated+1),
       marks: [...(item.marks || []),day] }));
     await persist(updates);
-    if (group === "personal") lifeUndo = { day, updates, page: section, pack: selectedPack };
+    if (group === "personal") lifeUndo = { day, updates, page: section, pack: selectedPack, backfill };
   });
 }
 
 function lifeUndoButton(day) {
   if (!lifeUndo || lifeUndo.day !== day || lifeUndo.page !== section) return "";
   if (section === "packing" && lifeUndo.pack !== selectedPack) return "";
-  const { updates } = lifeUndo;
-  const undo = button("已确认 " + updates.length + " 项 · 撤销", () => runAction(async () => {
+  const { updates, backfill } = lifeUndo;
+  const label = backfill ? shortDay(day) + " 已补 " : "已确认 ";
+  const undo = button(label + updates.length + " 项 · 撤销", () => runAction(async () => {
     requireLifeSpace();
     const batch = [];
     for (const prior of updates) {
@@ -219,7 +225,7 @@ function lifeRow(item, day = today, caption = "") {
   const mark = el("input");
   mark.type = "checkbox";
   mark.checked = completed;
-  if (item.route === "training" && fitnessLog(day)) {
+  if (isFitnessRoutine(item) && fitnessLog(day)) {
     mark.disabled = true;
     mark.title = "已记录训练，可在健身记录中修改";
   }
@@ -398,6 +404,7 @@ function renderRoutines() {
   page.append(heading);
   if (!allRoutines) {
     page.append(weekStrip(), planBar(day));
+    if (day <= today) page.append(lifeUndoButton(day), checkinStrip(day));
     if (pickedDay) page.append(button("回到今天", () => goDay(today), "life-link"));
   }
   function entry(item) {
@@ -741,6 +748,7 @@ function renderLife() {
   wrap.append(lead);
   const undo = lifeUndoButton(day);
   if (undo) wrap.append(undo);
+  if (day <= today) wrap.append(checkinStrip(day));
   wrap.append(planBar(day), weekStrip());
   if (showSchedule) wrap.append(lifeSchedule(plan, day));
   wrap.append(lifeDigest(day), lifeOverview(day, tasks, chores), lifeCapture(day));
@@ -767,7 +775,10 @@ function renderLife() {
 
 let lifeClock = "";
 setInterval(() => {
-  if (group !== "personal" || section !== "today" || pickedDay || document.hidden || $("dialog[open]")) return;
+  if (group !== "personal" || document.hidden || $("dialog[open]") || document.activeElement.matches("input,textarea,select")) return;
   const clock = new Date().toTimeString().slice(0, 5);
-  if (lifeClock !== clock && !document.activeElement.matches("input,textarea,select")) renderLife();
+  if (lifeClock === clock) return;
+  if (section === "today" && !pickedDay) renderLife();
+  if (section === "checkins") renderCheckins();
+  if (section === "routines" && !pickedDay && !allRoutines) renderRoutines();
 }, 30000);

@@ -44,19 +44,22 @@ function allowedToday(item, day, settings) {
 }
 
 // A training session, its packing list and its commute always follow the same decision.
-function scheduledToday(item, day, settings) {
+function scheduledToday(item, day, settings, routines) {
   if (isFitnessRoutine(item)) return trainingPlanned(item, day);
   if (!baseLifeDue(item, day)) return false;
   if (item.route === "rain") return Boolean(settings.rain);
   if (item.route !== "gym" && item.route !== "direct") return true;
-  const training = lifeItems("routine").find(isFitnessRoutine);
+  const training = (routines || lifeItems("routine")).find(isFitnessRoutine);
   const gym = Boolean(training && trainingPlanned(training, day) && allowedToday(training, day, settings));
   return item.route === "gym" ? gym : !gym;
 }
 
 function lifeDue(item, day) {
   const settings = daySettings(day);
-  if (!scheduledToday(item, day, settings)) return false;
+  return scheduledToday(item, day, settings) && includedInPlan(item, day, settings);
+}
+
+function includedInPlan(item, day, settings) {
   return item.category === "check" || item.route === "gym" || allowedToday(item, day, settings);
 }
 
