@@ -482,7 +482,7 @@ function entryCard(r) {
     actions.append(button(group === "personal" ? "编辑日记" : "编辑日志", () => openEntry("logs", r)));
   }
   card.append(header, el("h2", "", r.title || r.text));
-  if (r.title) card.append(el("p", "body-text", r.text));
+  if (r.title && r.text) card.append(el("p", "body-text", r.text));
   const fields = group === "personal" && r.kind === "logs"
     ? [["开心的小事", r.result], ["放不下的事", r.blocker], ["明天想做的事", r.next]]
     : [["结果", r.result], ["卡点", r.blocker], ["下一步", r.next], ["依据", r.basis]];
@@ -797,7 +797,7 @@ function openEntry(kind, original, seed = {}) {
       field("type", "类型", feedbackTypes, base.type);
       field("version", "涉及版本或渠道", "text", base.version);
       field("title", "标题", "text", base.title, true, true);
-      field("text", "对方原话或需求描述", "textarea", base.text, true, true);
+      field("text", "对方原话或需求描述（选填）", "textarea", base.text, false, true);
     }
     field("state", "处理状态", statusesForFeedback, currentState || (follow ? "处理中" : "待确认"), true, true);
     if (follow) field("text", "处理结果、变更内容或确认人", "textarea", base.text, true, true);
