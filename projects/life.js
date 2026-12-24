@@ -47,6 +47,7 @@ function resetLifeView() {
   for (const key of lifePages) delete sections[key];
   houseFilter = "今天";
   selectedPack = "";
+  packReceipt = packRequest = "";
   lifeUndo = null;
   lifeImportStatus = "";
   lifeOpen.clear();
@@ -306,11 +307,53 @@ function openPack(name, day = today) {
   selectedPack = name;
   location.hash = "packing";
 }
+// A link can only append the exact pre-approved batch. Never accept arbitrary URL writes.
+const approvedPackDigest = "1bbc047ce01436834722708fe64e1c948f2e1bf822ab92c53e3d5bac154500a0";
+let packReceipt = "";
+async function applyPackRequest(session) {
+  const payload = packRequest;
+  if (!payload || demo || group !== "personal" || section !== "packing" || !activeLogin(session)) return;
+  if (payload.length > 4096 || await cloudDigest(encoder.encode(payload)) !== approvedPackDigest) {
+    packRequest = "";
+    packReceipt = "链接不完整或无效，未更改清单。";
+    if (group === "personal" && section === "packing") renderPacking();
+    return;
+  }
+  if (packRequest !== payload || !activeLogin(session) || group !== "personal" || section !== "packing") return;
+  const bytes = Uint8Array.from(atob(payload.replaceAll("-", "+").replaceAll("_", "/")), c => c.charCodeAt(0));
+  const [, name, ...titles] = JSON.parse(new TextDecoder().decode(bytes));
+  const list = lifeItems("check").filter(r => r.section === name);
+  let count = 0;
+  if (!list.length) {
+    packReceipt = "同步后没有找到原清单，未添加物品。";
+  } else {
+    const existing = new Set(list.filter(item => !item.onDay).map(item => item.title.trim()));
+    const batch = titles.map((title, i) => ({
+      title, section: name, category: "check", dayType: "上班日", cycle: "每日",
+      sourceKey: "pack-" + approvedPackDigest + "-" + i,
+    })).filter(row => !existing.has(row.title));
+    count = await lifeImport(batch);
+    if (group !== "personal" || !activeLogin(session)) return;
+    selectedPack = name;
+    packReceipt = count ? "已加入「" + name + "」" + count + " 项，上班日显示。" : "清单已处理，未重复添加。";
+  }
+  packRequest = "";
+  if (section === "packing") renderPacking();
+  return count;
+}
+
 function renderPacking() {
   const items = lifeItems("check");
   const names = [...new Set(items.map(r => r.section || "其他"))];
   if (!names.includes(selectedPack)) selectedPack = names[0] || "";
   const main = el("section", "life-page");
+  if (packRequest || packReceipt) {
+    const paused = packRequest && cloudStatus.startsWith("同步暂停");
+    const status = el("p", "paper", paused ? cloudStatus : packRequest ? "同步后将自动加入清单，请稍候…" : packReceipt);
+    if (paused) status.append(button("重试", () => syncCloud(), "life-link"));
+    status.setAttribute("role", "status");
+    main.append(status);
+  }
   const day = packedDay || today;
   if (packedDay) main.append(button("回到今天", () => {
     packedDay = "";

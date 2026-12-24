@@ -84,7 +84,11 @@ function monthStart(day) {
 let today = localDay();
 let month = monthStart(today);
 const openLifeHome = new URLSearchParams(location.search).get("space") === "personal" && ["", "#today"].includes(location.hash);
-let group = openLifeHome || ["#english", "#looks", "#wallet", "#fitness"].includes(location.hash) ? "personal" : "company";
+// Keep the checklist payload out of HTTP requests and remove it from browser history.
+let packRequest = !demo && location.protocol === "https:" && location.hash.startsWith("#pack-add=")
+  ? location.hash.slice("#pack-add=".length) : "";
+if (packRequest) history.replaceState(null, "", "#packing");
+let group = packRequest || openLifeHome || ["#english", "#looks", "#wallet", "#fitness"].includes(location.hash) ? "personal" : "company";
 let view = "list";
 let editing = null;
 let projects = [];

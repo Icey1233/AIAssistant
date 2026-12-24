@@ -259,13 +259,20 @@ async function syncCloud() {
   const session = cloudSession;
   setCloudStatus("正在同步…");
   try {
-    if (navigator.locks) await navigator.locks.request(storageKey + ".cloud", () => syncSnapshots(session));
-    else await syncSnapshots(session);
+    const sync = async () => {
+      await syncSnapshots(session);
+      if (typeof packRequest !== "undefined" && packRequest && !cloudPending && activeLogin(session)) {
+        if (await applyPackRequest(session) && activeLogin(session)) await syncSnapshots(session);
+      }
+    };
+    if (navigator.locks) await navigator.locks.request(storageKey + ".cloud", sync);
+    else await sync();
     if (session === cloudSession) setCloudStatus(cloudPending ? "有更新待合并" : "已同步 · " + new Date().toLocaleTimeString());
   } catch (error) {
     if (session === cloudSession) {
       session.client = null;
       setCloudStatus("同步暂停 · " + cloudError(error));
+      if (typeof packRequest !== "undefined" && packRequest && group === "personal" && section === "packing") renderPacking();
     }
   } finally {
     cloudBusy = false;
