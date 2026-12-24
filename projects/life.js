@@ -1,16 +1,16 @@
 "use strict";
 
-const lifePages = ["checkins", "house", "packing", "pantry", "shelf", "principles", "routines", "meals", "cats", "fitness"];
+const lifePages = ["checkins", "house", "packing", "pantry", "looks", "english", "shelf", "principles", "routines", "meals", "cats", "fitness"];
 const lifeNavigation = [
   ["日常", ["today", "home", "生活手帐"], ["checkins", "chart", "打卡记录"],
     ["todos", "check", "生活待办"], ["calendar", "clock", "生活日历", "", "新建待办"],
     ["inbox", "pencil", "随手记", "", "记一件事"]],
   ["生活", ["meals", "meals", "一周饮食", "", "添加菜谱"], ["cats", "cats", "猫咪档案", "", "添加猫咪"],
-    ["fitness", "fitness", "健身记录"]],
+    ["looks", "looks", "妆发与配饰", "", "常用模板"], ["fitness", "fitness", "健身记录"]],
   ["居家与出行", ["packing", "bag", "出门与回家", "", "添加物品"], ["pantry", "box", "物品与采购"],
     ["house", "broom", "家务轮值", "", "添加家务"], ["routines", "activity", "日常作息", "", "添加作息"],
     ["sop", "list", "常用流程", "", "新建 SOP"]],
-  ["我的空间", ["shelf", "book", "书架", "", "添加书籍"], ["logs", "document", "生活日记"],
+  ["我的空间", ["english", "english", "英语学习", "", "记进度"], ["shelf", "book", "书架", "", "添加书籍"], ["logs", "document", "生活日记"],
     ["knowledge", "folder", "笔记库", "", "写笔记"], ["principles", "compass", "生活准则", "", "添加准则"]],
   ["更多", ["overview", "folder", "个人项目"], ["resources", "globe", "常用资源"], ["files", "archive", "附件中心"],
     ["trash", "trash", "回收站"], ["settings", "device", "偏好与连接"]],
@@ -57,6 +57,8 @@ function resetLifeView() {
   resetMeals();
   resetCats();
   resetFitness();
+  resetEnglish();
+  lookWeek = "";
   resetCheckins();
   lifeDraft = { text: "", kind: "inbox" };
   lifeSaved = null;
@@ -245,7 +247,7 @@ function lifeRow(item, day = today, caption = "") {
   const edit = button("", () => lifeEdit(item), "life-name");
   edit.title = "编辑 " + item.title;
   edit.append(el("span", "", item.title));
-  const sub = [caption, item.note].filter(Boolean).join(" · ");
+  const sub = [caption, washNote(item, day, new Date().toTimeString().slice(0, 5)), item.note].filter(Boolean).join(" · ");
   if (sub) edit.append(el("small", "", sub));
   row.append(edit);
   if (item.related) row.append(button("清单", () => openPack(item.related, day), "life-link"));
@@ -410,7 +412,7 @@ function renderRoutines() {
   function entry(item) {
     const row = button("", () => lifeEdit(item), "routine-edit");
     const text = el("span");
-    text.append(el("strong", "", item.title), el("small", "", lifeCycleLabel(item)));
+    text.append(el("strong", "", item.title), el("small", "", [lifeCycleLabel(item), !allRoutines && washNote(item, day, new Date().toTimeString().slice(0, 5))].filter(Boolean).join(" · ")));
     row.append(el("time", "", [item.time || "随时", item.endTime].filter(Boolean).join(" – ")), text, icon("right"));
     return row;
   }
@@ -510,7 +512,7 @@ function lifeHero(day, queue, item, clock) {
     const inspect = button(item.title, () => preview(item));
     inspect.title = "查看详情";
     heading.append(inspect);
-    const note = lifeNote(item);
+    const note = [washNote(item, day, clock), lifeNote(item)].filter(Boolean).join(" · ");
     if (note) caption.append(button(note, () => preview(item), "life-focus-note"));
     const done = button("完成", async () => {
       done.disabled = true;
@@ -639,7 +641,7 @@ function lifeTimeline(day, plan, tasks, chores, current, clock) {
     }, "life-next");
     const label = el("span", "life-next-label");
     label.append(el("span", "", item.title));
-    const note = lifeNote(item);
+    const note = [washNote(item, day, clock), lifeNote(item)].filter(Boolean).join(" · ");
     if (note) label.append(el("span", "life-next-note", note));
     row.append(el("time", "", item.time || "待办"), label);
     if (items.length > 1) row.append(el("small", "", "另 " + (items.length - 1) + " 件"));
@@ -745,7 +747,15 @@ function renderLife() {
   const current = queue.find(item => item.id === lifeChoice) || queue[0];
   const lead = el("div", "life-lead");
   lead.append(lifeHero(day, queue, current, clock), lifeTimeline(day, plan, tasks, chores, current, clock));
+  const hint = lookHint(day, clock);
+  if (hint) wrap.append(hint);
   wrap.append(lead);
+  if (day === today && lifeWeek(day).weekday >= 6) {
+    const next = addDays(lifeWeek(day).monday, 7);
+    const link = button("安排下周妆发与配饰", () => { lookWeek = next; location.hash = "looks"; }, "life-link");
+    link.prepend(icon("looks"));
+    wrap.append(link);
+  }
   const undo = lifeUndoButton(day);
   if (undo) wrap.append(undo);
   if (day <= today) wrap.append(checkinStrip(day));

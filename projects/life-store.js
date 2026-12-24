@@ -2,7 +2,7 @@
 
 const lifeCategories = {
   routine: "每日节奏", check: "随身清单", chore: "周期家务", stock: "物品",
-  buy: "待买", book: "书籍", rule: "生活准则", note: "随手记",
+  buy: "待买", english: "英语学习", look: "妆发安排", lookTemplate: "常用搭配模板", book: "书籍", rule: "生活准则", note: "随手记",
 };
 const lifeCycles = ["每日", "工作日", "每周", "指定多天", "周末", "单周", "双周", "每月", "每月1号", "首个周末",
   "每季度", "每半年", "每年", "每两年", "手动", "暂停"];
@@ -10,6 +10,8 @@ const lifeDayModes = ["正常上班", "加班晚归", "休息日"];
 const lifeDayTypes = [...lifeDayModes, "上班日", "次日上班", "非晚归日", "上班后的休息日"];
 const lifeTextFields = ["area", "section", "place", "note", "related", "time", "endTime", "dayType", "route", "onDay", "essential"];
 const lifeEditableFields = ["title", ...lifeTextFields, "cycle", "weekday", "weekdays", "checked", "marks", "order",
+  "hair", "makeup", "makeupStyle", "supplies", "lookSlots",
+  "englishType", "flexible", "minutes", "newWords", "reviewWords", "appUrl",
   "author", "reading", "bookPage", "bookPages"];
 
 function lifeValues(row) {
@@ -36,6 +38,9 @@ function validateLife(item) {
   if (item.onDay && !validDay(item.onDay)) throw new Error("请检查清单日期。");
   if (item.route && !["training", "gym", "direct", "rain"].includes(item.route)) throw new Error("出行条件无效。");
   if (item.essential && item.essential !== "保留") throw new Error("保底设置无效。");
+  if (item.category === "english") validateEnglish(item);
+  if (item.category === "look") validateLook(item);
+  if (item.category === "lookTemplate") validateLookTemplate(item);
   if (item.category === "book") {
     if (item.reading !== undefined && typeof item.reading !== "boolean") throw new Error("请检查阅读状态。");
     for (const page of [item.bookPage, item.bookPages]) {
@@ -135,6 +140,9 @@ async function lifeBuy(item) {
 function lifeEdit(item = { category: "note" }) {
   requireLifeSpace();
   const category = item.category;
+  if (category === "english") return editEnglish(item.englishType, item);
+  if (category === "look") return editLook(item.onDay);
+  if (category === "lookTemplate") return editLookTemplate();
   const name = lifeCategories[category];
   beginDialog((item.id ? "编辑" : "新增") + name, "保存", async (data) => {
     data.title = data.title.trim();

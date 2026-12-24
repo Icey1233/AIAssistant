@@ -9,6 +9,8 @@ const extraPages = {
   house: { render: renderHouse, add: () => lifeEdit({ category: "chore" }) },
   pantry: { render: renderPantry },
   packing: { render: renderPacking, add: () => lifeEdit({ category: "check" }) },
+  looks: { render: renderLooks, add: editLookTemplate },
+  english: { render: renderEnglish, add: () => editEnglish("log") },
   shelf: { render: renderShelf, add: () => lifeEdit({ category: "book" }) },
   principles: { render: renderPrinciples, add: addPrinciple },
   routines: { render: renderRoutines, add: () => lifeEdit({ category: "routine" }) },

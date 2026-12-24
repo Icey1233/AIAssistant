@@ -1,0 +1,63 @@
+.look-week, .look-hint, .look-pins, .look-products, .look-picker { min-width: 0; overflow-wrap: anywhere; }
+.look-head, .look-tabs, .look-dates, .look-hint, .look-chips, .look-pins, .look-repeat, .look-choice-head {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.look-head { margin-bottom: 18px; gap: 10px 20px; }
+.look-head > .life-link { margin-left: auto; }
+.look-tabs { padding: 3px; border-radius: 12px; background: var(--soft); gap: 3px; }
+.look-tabs button { padding: 7px 16px; border-radius: 9px; color: var(--muted); }
+.look-tabs button[aria-pressed=true] { color: var(--accent); background: var(--surface); box-shadow: 0 1px 4px #392b2712; }
+.look-dates strong { font-size: 16px; }
+.look-dates button { width: 36px; height: 38px; }
+.look-intro, .look-hint { padding: 16px 20px; background: linear-gradient(105deg, #f6e7dd, #f6f0dd); border-radius: 15px; }
+.look-intro { font-size: 14px; margin-bottom: 8px; color: #695042; }
+.night :is(.look-intro, .look-hint) { background: #403338; color: var(--ink); }
+.look-hint { justify-content: space-between; margin: 0 0 15px; }
+.look-hint-text { flex: 1 1 200px; min-width: 0; text-align: left; white-space: normal; justify-content: start; flex-wrap: wrap; }
+.look-hint-text span { font-weight: 400; flex: 1 1 210px; }
+.look-row {
+  display: grid;
+  grid-template-columns: 85px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(12px, 2vw, 28px);
+  border-bottom: 1px solid var(--line);
+  padding: 16px 8px;
+}
+.look-date, .look-info { min-width: 0; display: grid; justify-items: start; gap: 3px; }
+.look-date { border-right: 1px solid var(--line); }
+.look-date strong { font: 600 18px/1.5 var(--paper-type); }
+.look-date small, .look-info small, .look-products small, .look-options small, .look-tip, .look-repeat small {
+  font-size: 13px; font-weight: 400; color: var(--muted);
+}
+.look-info strong:only-child { font-weight: 500; }
+.look-row.is-today .look-date strong { color: var(--accent); }
+.look-edit { color: var(--accent); min-height: 42px; }
+.look-chips { gap: 6px; }
+.look-chips:not(:empty) { margin: 5px 0; }
+.look-chips span, .look-chips button { max-width: 100%; padding: 5px 10px; background: var(--pale); color: var(--accent); font-size: 13px; border-radius: 10px; white-space: normal; }
+.look-chips button { padding-block: 9px; text-align: left; }
+.look-chips button, .look-pins button, .look-options button { overflow-wrap: anywhere; }
+.look-products > small { display: block; margin-bottom: 10px; }
+.look-products, .look-picker, .look-repeat { border-top: 1px solid var(--line); padding-top: 12px; }
+.look-more summary, .look-picker summary { cursor: pointer; padding: 8px 0; color: var(--accent); font-size: 14px; }
+.look-more summary { margin-top: 6px; }
+.look-pins > strong, .look-repeat small, .look-option-label { flex-basis: 100%; display: block; }
+.look-pins button { background: var(--soft); padding: 8px 14px; border-radius: 16px; font-size: 14px; white-space: normal; }
+.look-pins button[aria-pressed=true] { color: var(--surface); background: var(--accent); }
+.look-chooser { margin: 10px 0; padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); }
+.look-choice-head { justify-content: space-between; }
+.look-options { display: grid; max-height: min(240px, 32vh); overflow: auto; overscroll-behavior: contain; margin: 6px 0; }
+.look-option-label { padding-block: 9px; }
+.look-options button { display: grid; justify-content: stretch; gap: 0; padding: 9px 6px; text-align: left; white-space: normal; min-height: 44px; border-bottom: 1px solid var(--line); }
+.look-options button:hover { background: var(--pale); color: var(--accent); }
+.look-repeat label { min-height: 38px; gap: 6px; padding-inline: 5px; }
+@media(max-width: 640px) {
+  .look-row { grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; padding-inline: 0; }
+  .look-dates { width: 100%; justify-content: space-between; }
+  .look-date small { font-size: 12px; }
+  .look-date strong { font-size: 16px; }
+  .look-hint, .look-intro { padding: 13px 14px; }
+  .look-pins { gap: 6px; }
+  .look-pins button { padding: 9px 12px; }
+  .look-edit { gap: 4px; }
+}
