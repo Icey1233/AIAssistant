@@ -450,7 +450,7 @@ function fileCenter() {
   input.oninput = () => {
     releaseUrls();
     grid.replaceChildren();
-    for (const item of records.filter((r) => r.files?.length && matchesQuery(r, input.value)).sort((a,b) => b.updated - a.updated)) {
+    for (const item of records.filter((r) => r.kind !== "wallet" && r.files?.length && matchesQuery(r, input.value)).sort((a,b) => b.updated - a.updated)) {
       const card = box(headingOf(item), summaryRow(item));
       addAttachments(card, item.files);
       for (const file of item.files.filter((file) => /^image\/(png|jpeg|webp|gif)$/.test(file.type))) {

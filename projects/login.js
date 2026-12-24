@@ -38,6 +38,7 @@ function lockAccount() {
   clearTimeout(setupTimer);
   clearTimeout(cloudTimer);
   cloudSession = null;
+  resetWallet();
   setCloudStatus("尚未登录");
   resetMail();
   document.documentElement.classList.add("login-required");
@@ -59,6 +60,7 @@ function useLogin(session) {
   loginDialog.close();
   document.documentElement.classList.remove("login-required");
   if (section === "settings") preferences();
+  if (section === "wallet") renderWallet();
   resetMail();
   syncCloud();
 }

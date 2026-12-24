@@ -27,7 +27,7 @@ let detailProject = null;
 let records = [];
 let allRecords = [];
 let storedRecords = [];
-const personalKinds = ["life", "lifeDay", "meal", "cat", "fitness"];
+const personalKinds = ["life", "lifeDay", "meal", "cat", "fitness", "wallet"];
 function setRecords(entries) {
   // Older todos can link both spaces. Keep these and their completion logs out of work presentations.
   const personalIds = new Set(projectStore.filter((p) => p.group === "personal").map((p) => p.id));
@@ -165,6 +165,7 @@ function decodeRecords(items) {
         !Object.hasOwn(groups, entry.group) || !Number.isSafeInteger(entry.updated) ||
         !validDay(entry.day) || !Array.isArray(entry.files)) throw new Error("记录格式错误");
     ids.add(entry.id);
+    if (entry.kind === "wallet") validateWallet(entry);
     if (entry.kind === "life") validateLife(entry);
     if (entry.kind === "lifeDay") validateLifeDay(entry);
     if (entry.kind === "meal") validateMeal(entry);

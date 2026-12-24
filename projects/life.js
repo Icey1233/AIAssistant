@@ -1,6 +1,6 @@
 "use strict";
 
-const lifePages = ["checkins", "house", "packing", "pantry", "looks", "english", "shelf", "principles", "routines", "meals", "cats", "fitness"];
+const lifePages = ["checkins", "house", "packing", "pantry", "wallet", "looks", "english", "shelf", "principles", "routines", "meals", "cats", "fitness"];
 const lifeNavigation = [
   ["日常", ["today", "home", "生活手帐"], ["checkins", "chart", "打卡记录"],
     ["todos", "check", "生活待办"], ["calendar", "clock", "生活日历", "", "新建待办"],
@@ -10,7 +10,7 @@ const lifeNavigation = [
   ["居家与出行", ["packing", "bag", "出门与回家", "", "添加物品"], ["pantry", "box", "物品与采购"],
     ["house", "broom", "家务轮值", "", "添加家务"], ["routines", "activity", "日常作息", "", "添加作息"],
     ["sop", "list", "常用流程", "", "新建 SOP"]],
-  ["我的空间", ["english", "english", "英语学习", "", "记进度"], ["shelf", "book", "书架", "", "添加书籍"], ["logs", "document", "生活日记"],
+  ["我的空间", ["wallet", "wallet", "卡包", "", "添加卡片"], ["english", "english", "英语学习", "", "记进度"], ["shelf", "book", "书架", "", "添加书籍"], ["logs", "document", "生活日记"],
     ["knowledge", "folder", "笔记库", "", "写笔记"], ["principles", "compass", "生活准则", "", "添加准则"]],
   ["更多", ["overview", "folder", "个人项目"], ["resources", "globe", "常用资源"], ["files", "archive", "附件中心"],
     ["trash", "trash", "回收站"], ["settings", "device", "偏好与连接"]],
@@ -57,6 +57,7 @@ function resetLifeView() {
   resetMeals();
   resetCats();
   resetFitness();
+  resetWallet();
   resetEnglish();
   lookWeek = "";
   resetCheckins();

@@ -7,6 +7,7 @@ const icons = {
   cats: '<path d="M4 9 3 3l6 3a13 13 0 0 1 6 0l6-3-1 6c5 15-21 15-16 0Zm4 3v1m8-1v1m-5 2h2l-1 1Z"/>',
   fitness: '<path d="M7 17 17 7M3 14l7 7M1 17l6 6M14 3l7 7M17 1l6 6M5 16l-2 2m5 1-2 2M16 5l2-2m1 5 2-2"/>',
   home: '<path d="M3 10l9-7 9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1Z"/>',
+  wallet: '<rect x="2" y="5" width="20" height="15" rx="3"/><path d="M2 10h20M6 15h5m5 0h2"/>',
   looks: '<ellipse cx="10" cy="9" rx="6.5" ry="7.5"/><path d="M10 16.5V22M7 22h6m6-12v6m-3-3h6M8 8l2-2"/>',
   english: '<path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M8 9h8m-8 4h5"/>',
   book: '<path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5Q16 3 12 6v14"/>',
@@ -83,7 +84,7 @@ function monthStart(day) {
 let today = localDay();
 let month = monthStart(today);
 const openLifeHome = new URLSearchParams(location.search).get("space") === "personal" && ["", "#today"].includes(location.hash);
-let group = openLifeHome || ["#english", "#looks"].includes(location.hash) ? "personal" : "company";
+let group = openLifeHome || ["#english", "#looks", "#wallet"].includes(location.hash) ? "personal" : "company";
 let view = "list";
 let editing = null;
 let projects = [];
