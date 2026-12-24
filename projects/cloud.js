@@ -2,7 +2,14 @@
 
 // Only the encrypted snapshots and content-addressed attachments live in OSS.
 // Keep the signing endpoint and browser credentials out of local/remote backups.
-const cloudRoot = "aiassistant/v2/";
+let migrationBusy = false;
+function cloudRoot(session) {
+  if (session.generation === 3 && /^[a-zA-Z0-9_-]{43}$/.test(session.salt)) {
+    return "aiassistant/v3/" + session.salt + "/";
+  }
+  if ((session.generation ?? 2) !== 2) throw new Error("请重新登录。");
+  return "aiassistant/v2/";
+}
 const cloudEndpoint = "https://aiassistant-sts-velksvyxre.cn-beijing.fcapp.run/";
 let cloudSession;
 let cloudTimer;
@@ -41,21 +48,25 @@ async function requestCloudClient(session) {
   await loadCloudSdk();
   let auth;
   try {
-    auth = await authRequest("storage", { token: session.token });
+    auth = await authRequest("storage", { token: session.token, generation: session.generation ?? 2 });
   } catch (error) {
     if (session === cloudSession && error.status === 401) await expireLogin();
     throw error;
   }
   if (!activeLogin(session)) throw new Error("登录已过期。");
+  session.expires = Date.parse(auth.Expiration);
+  session.client = makeCloudClient(auth);
+  return session.client;
+}
+
+function makeCloudClient(auth) {
   if (!auth.SecurityToken || !auth.AccessKeyId || !auth.AccessKeySecret || !Date.parse(auth.Expiration)) {
     throw new Error("签发服务返回的临时凭证不完整。");
   }
-  session.expires = Date.parse(auth.Expiration);
-  session.client = new window.OSS({
+  return new window.OSS({
     region: "oss-cn-beijing", bucket: "super-auto", secure: true, authorizationV4: true,
     accessKeyId: auth.AccessKeyId, accessKeySecret: auth.AccessKeySecret, stsToken: auth.SecurityToken,
   });
-  return session.client;
 }
 
 async function cloudEncrypt(key, path, data) {
@@ -81,7 +92,7 @@ async function cloudDigest(data) {
 
 async function cloudSnapshots(session) {
   const client = await cloudClient(session);
-  const query = { prefix: cloudRoot + "devices/" };
+  const query = { prefix: cloudRoot(session) + "devices/" };
   const snapshots = [];
   do {
     const page = await client.list(query);
@@ -128,7 +139,7 @@ async function cloudFiles(session, entries, files) {
     for (const file of entry.files) {
       if (!/^[a-f0-9]{64}$/.test(file.digest)) throw new Error("附件标识错误。");
       if (!files.has(file.digest)) {
-        const path = cloudRoot + "files/" + file.digest;
+        const path = cloudRoot(session) + "files/" + file.digest;
         const bytes = (await (await cloudClient(session)).get(path)).content;
         const data = await cloudDecrypt(session.key, path, bytes);
         if (await cloudDigest(data) !== file.digest) throw new Error("附件校验失败。");
@@ -225,12 +236,12 @@ async function syncSnapshots(session) {
   if (session.last === digest) return;
   for (const [hash, file] of files) {
     if (uploaded.has(hash)) continue;
-    const path = cloudRoot + "files/" + hash;
+    const path = cloudRoot(session) + "files/" + hash;
     const data = await cloudEncrypt(session.key, path, await file.arrayBuffer());
     if (session !== cloudSession) return;
     await (await cloudClient(session)).put(path, data);
   }
-  const path = cloudRoot + "devices/" + session.id + ".bin";
+  const path = cloudRoot(session) + "devices/" + session.id + ".bin";
   const sealed = await cloudEncrypt(session.key, path, serialized);
   if (session !== cloudSession) return;
   await (await cloudClient(session)).put(path, sealed);
@@ -238,7 +249,7 @@ async function syncSnapshots(session) {
 }
 
 async function syncCloud() {
-  if (demo || !cloudSession || !ready) return;
+  if (migrationBusy || demo || !cloudSession || !ready) return;
   if (cloudBusy) {
     cloudPending = true;
     return;
@@ -294,6 +305,7 @@ function cloudPanel() {
   if (cloudSession) {
     panel.append(el("small", "", "登录有效至 " + new Date(cloudSession.until).toLocaleString("zh-CN")),
       button("立即同步", syncCloud, "link-button"), button("退出登录", signOut));
+    if ((cloudSession.generation ?? 2) === 2) panel.append(button("保留数据并重设密码", openMigration));
   }
   return panel;
 }

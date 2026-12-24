@@ -12,6 +12,7 @@ const origin = "https://icey1233.github.io";
 const setupHash = readFileSync(join(__dirname, "setup.sha256"));
 const privateRoot = "aiassistant/auth-v2/";
 const dataRoot = "aiassistant/v2/";
+const migratedRoot = salt => "aiassistant/v3/" + salt + "/";
 const week = 7 * 24 * 60 * 60 * 1000;
 const digest = (input) => createHash("sha256").update(input).digest("hex");
 const random = () => randomBytes(32).toString("base64url");
@@ -73,19 +74,49 @@ async function store(client, name, value, create = false) {
   await client.put(privateRoot + name, Buffer.from(JSON.stringify(value)), { headers });
 }
 
-async function issue(client) {
+async function issue(client, generation) {
   const token = random();
   const until = Date.now() + week;
-  await store(client, "sessions/" + digest(token), { until }, true);
-  return reply(200, { token, until });
+  await store(client, "sessions/" + digest(token), { until, generation }, true);
+  return reply(200, { token, until, generation });
 }
 
-async function sessionAction(client, context, input) {
+// One migration from the original account. The original owner and data
+// remain intact. The administrator approves one live session in FC.
+async function migrate(client, context, input, session) {
+  const id = digest("approve-v3:" + input.token).slice(0, 24);
+  if (process.env.AIASSISTANT_RESET_ID !== id) return reply(403);
+  if (input.action === "stage") {
+    const salt = random();
+    const until = Math.min(session.until, Date.now() + 45 * 60000);
+    if (until < Date.now() + 60000) return reply(401);
+    const auth = await assume(context, migratedRoot(salt), 3600);
+    await store(client, "migration/" + salt, { id, until }, true);
+    return reply(200, { salt, auth });
+  }
+  if (typeof input.salt !== "string" || !tokenPattern.test(input.salt) ||
+      typeof input.proof !== "string" || !hashPattern.test(input.proof)) return reply(400);
+  const ticket = await read(client, "migration/" + input.salt);
+  if (ticket?.id !== id || !(ticket.until > Date.now())) return reply(403);
+  const verifier = await passwordVerifier(input.proof, input.salt);
+  const current = await read(client, "sessions/" + digest(input.token));
+  if (!(current?.until > Date.now()) || !(ticket.until > Date.now())) return reply(401);
+  if (await read(client, "owner-v3")) return reply(409);
+  await store(client, "owner-v3", { salt: input.salt, verifier: verifier.toString("hex") }, true);
+  return reply(200, { migrated: true });
+}
+
+async function sessionAction(client, context, input, migrated) {
   if (!tokenPattern.test(input.token)) return reply(401);
   const name = "sessions/" + digest(input.token);
   const session = await read(client, name);
   const remaining = session?.until - Date.now();
-  if (!(remaining > 0)) return reply(401);
+  const generation = migrated ? 3 : 2;
+  if (!(remaining > 0) || (session.generation ?? 2) !== generation) return reply(401);
+  if (input.action === "stage" || input.action === "activate") {
+    if (migrated) return reply(409);
+    return migrate(client, context, input, session);
+  }
   if (input.action === "logout") {
     await store(client, name, { until: 0 });
     return reply(200);
@@ -93,13 +124,18 @@ async function sessionAction(client, context, input) {
   if (input.action === "storage") {
     // STS enforces a 15-minute minimum. The UI and the mail API enforce the exact deadline.
     const seconds = Math.min(3600, Math.max(900, Math.floor(remaining / 1000)));
-    return reply(200, await assume(context, dataRoot, seconds));
+    if (migrated && input.generation !== generation) return reply(409);
+    return reply(200, await assume(context, migrated ? migratedRoot(migrated.salt) : dataRoot, seconds));
   }
-  return reply(200, { until: session.until });
+  return reply(200, { until: session.until, generation });
 }
 
-async function authenticate(client, input, ip) {
-  const owner = await read(client, "owner");
+function passwordVerifier(proof, salt) {
+  return derive(proof, salt, 32, { N: 65536, r: 8, p: 2, maxmem: 96 * 1024 * 1024 });
+}
+
+async function authenticate(client, input, ip, migrated) {
+  const owner = migrated || await read(client, "owner");
   if (input.action === "approve") {
     if (owner) return reply(409);
     if (!hashPattern.test(input.device) || !tokenPattern.test(input.setup) ||
@@ -113,7 +149,8 @@ async function authenticate(client, input, ip) {
     return reply(403, { error: "setup_pending" });
   }
   const salt = owner?.salt || enrollment.salt;
-  if (input.action === "start") return reply(200, { salt, initial: !owner });
+  if (input.action === "start") return reply(200, { salt, initial: !owner, generation: migrated ? 3 : 2 });
+  if (migrated && input.generation !== 3) return reply(409);
   if (input.salt !== salt || !hashPattern.test(input.proof)) return reply(400);
 
   // Bound failed login attempts per source across function instances.
@@ -121,7 +158,7 @@ async function authenticate(client, input, ip) {
   const attempts = await read(client, source);
   const recent = attempts && attempts.until > Date.now();
   if (recent && attempts.count >= 6) return reply(429);
-  const verifier = await derive(input.proof, salt, 32, { N: 65536, r: 8, p: 2, maxmem: 96 * 1024 * 1024 });
+  const verifier = await passwordVerifier(input.proof, salt);
   if (!owner) {
     await store(client, "owner", { salt, verifier: verifier.toString("hex") }, true);
   } else if (!timingSafeEqual(verifier, Buffer.from(owner.verifier, "hex"))) {
@@ -129,7 +166,7 @@ async function authenticate(client, input, ip) {
     return reply(401);
   }
   if (recent) await store(client, source, { count: 0, until: 0 });
-  return issue(client);
+  return issue(client, migrated ? 3 : 2);
 }
 
 exports.handler = async function (event, context) {
@@ -142,14 +179,17 @@ exports.handler = async function (event, context) {
     if (http.method === "OPTIONS") return reply(204);
     if (http.method !== "POST" || typeof request.body !== "string" || request.body.length > 2048) return reply(400);
     input = JSON.parse(request.isBase64Encoded ? Buffer.from(request.body, "base64").toString() : request.body);
-    if (!["start", "login", "approve", "storage", "verify", "logout"].includes(input?.action)) return reply(400);
+    if (!["start", "login", "approve", "storage", "verify", "logout", "stage", "activate"].includes(input?.action)) return reply(400);
   } catch {
     return reply(400);
   }
   try {
     const client = await authStorage(context);
-    if (["storage", "verify", "logout"].includes(input.action)) return await sessionAction(client, context, input);
-    return await authenticate(client, input, http.sourceIp || "unknown");
+    const migrated = await read(client, "owner-v3");
+    if (["storage", "verify", "logout", "stage", "activate"].includes(input.action)) {
+      return await sessionAction(client, context, input, migrated);
+    }
+    return await authenticate(client, input, http.sourceIp || "unknown", migrated);
   } catch (error) {
     if (error.status === 409) return reply(409);
     return reply(503, { error: "service_unavailable" });
