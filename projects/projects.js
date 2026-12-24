@@ -84,7 +84,7 @@ function monthStart(day) {
 let today = localDay();
 let month = monthStart(today);
 const openLifeHome = new URLSearchParams(location.search).get("space") === "personal" && ["", "#today"].includes(location.hash);
-let group = openLifeHome || ["#english", "#looks", "#wallet"].includes(location.hash) ? "personal" : "company";
+let group = openLifeHome || ["#english", "#looks", "#wallet", "#fitness"].includes(location.hash) ? "personal" : "company";
 let view = "list";
 let editing = null;
 let projects = [];

@@ -94,3 +94,23 @@
   #record-fields .fitness-plan-day { grid-template-columns: 1fr auto; gap: 4px; }
   .fitness-plan-day span { display: none; }
 }
+
+.fitness-plans { padding-top: 22px; }
+.fitness-task, .fitness-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.fitness-task { flex-wrap: wrap; }
+.fitness-task .fitness-details { flex: 1 1 230px; min-width: 0; }
+.fitness-task .row-tools { gap: 16px; }
+.fitness-next { text-align: left; font-size: 14px; }
+.fitness-next time, .fitness-next svg, .fitness-task small { color: var(--accent); }
+.fitness-next span { flex: 1; overflow-wrap: anywhere; white-space: normal; min-width: 0; }
+.fitness-next small { color: var(--muted); }
+.fitness-next:hover { background: var(--soft); }
+.fitness-links:not([hidden]) { padding: 10px; display: grid; gap: 8px; background: var(--soft); border-radius: 8px; overflow-wrap: anywhere; }

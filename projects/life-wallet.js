@@ -12,6 +12,7 @@ let walletRenderId = 0;
 
 function resetWallet() {
   walletRenderId++;
+  document.querySelector(".home-wallet-notices")?.replaceChildren();
   walletFilter = walletQuery = "";
   walletDialog?.close();
   if (recordDialog.dataset.wallet) recordDialog.close();
@@ -67,20 +68,62 @@ async function walletEntry(key, id, subtype, data, number = "", files = []) {
   return entry;
 }
 
+async function walletMetadata(key, entry) {
+  const data = JSON.parse(await walletRead(key, entry.id, entry.subtype, entry.payload));
+  if (typeof data.name !== "string" || !data.name.trim()) throw new Error("卡包资料不完整。");
+  if (entry.subtype === "category") return data;
+  const { name, category, expiry, remindDays = 30 } = data;
+  if (typeof category !== "string" || (expiry && !validDay(expiry)) ||
+      (remindDays !== null && (!Number.isSafeInteger(remindDays) || remindDays < 0))) {
+    throw new Error("请检查卡片有效期和提醒天数。");
+  }
+  return { name, category, expiry, remindDays, entry };
+}
+
+function walletReminder(card, day) {
+  if (!card.expiry || card.remindDays === null) return null;
+  const left = (Date.parse(card.expiry) - Date.parse(day)) / dayMs;
+  return left >= 0 && left <= card.remindDays ? left : null;
+}
+
+async function walletHomeNotices(host, day) {
+  const current = () => group === "personal" && section === "today" && day === today &&
+    (demo || activeLogin(cloudSession));
+  if (!current()) return;
+  const entries = records.filter(r => r.kind === "wallet" && r.subtype === "card" && r.group === "personal");
+  if (!entries.length) return;
+  const run = walletRenderId;
+  const key = await walletKey();
+  const rows = await Promise.allSettled(entries.map(entry => walletMetadata(key, entry)));
+  if (!host.isConnected || !current() || run !== walletRenderId || (!demo && cloudSession.key !== key)) return;
+  const cards = rows.filter(row => row.status === "fulfilled").map(row => row.value)
+    .filter(card => walletReminder(card, day) !== null).sort((a, b) => a.expiry.localeCompare(b.expiry));
+  for (const card of cards) {
+    const left = walletReminder(card, day);
+    const when = left ? "还有 " + left + " 天到期 · " + shortDay(card.expiry) : "今天到期";
+    host.append(homeNotice("wallet", card.name, when, () => {
+      walletFilter = "";
+      walletQuery = card.name;
+      location.hash = "wallet";
+    }));
+  }
+  if (rows.some(row => row.status === "rejected")) {
+    host.append(homeNotice("wallet", "部分卡片提醒读取失败", "查看卡包", () => { location.hash = "wallet"; }));
+  }
+}
+
 async function walletData(key) {
   const categories = new Map(walletPresets);
   const cards = [];
   const originals = new Map();
   const entries = records.filter(r => r.kind === "wallet");
   await Promise.all(entries.map(async entry => {
-    const data = JSON.parse(await walletRead(key, entry.id, entry.subtype, entry.payload));
-    if (typeof data.name !== "string" || !data.name.trim()) throw new Error("卡包资料不完整。");
+    const data = await walletMetadata(key, entry);
     if (entry.subtype === "category") {
       categories.set(entry.id, data.name);
       originals.set(entry.id, entry);
     } else {
-      if (typeof data.category !== "string" || (data.expiry && !validDay(data.expiry))) throw new Error("请检查卡片有效期。");
-      cards.push({ name: data.name, category: data.category, expiry: data.expiry, entry });
+      cards.push(data);
     }
   }));
   checkWalletKey(key);
@@ -249,7 +292,9 @@ async function editWalletCard(card) {
           if (kept) files.push(kept);
         }
       }
-      batch.push(await walletEntry(key, id, "card", { name, category, expiry: values.expiry }, number, files));
+      const remindDays = values.remindDays === "" ? null : Number(values.remindDays);
+      if (remindDays !== null && (!Number.isSafeInteger(remindDays) || remindDays < 0)) throw new Error("请填写非负整数天数。");
+      batch.push(await walletEntry(key, id, "card", { name, category, expiry: values.expiry, remindDays }, number, files));
       checkWalletKey(key);
       walletAssertCurrent(original);
       if (!recordDialog.open || !categoryInput.isConnected) return;
@@ -270,6 +315,12 @@ async function editWalletCard(card) {
       custom.required = !custom.parentElement.hidden;
     };
     categoryInput.onchange();
+    const reminder = field("remindDays", "到期前几天在首页提醒", "number", card ? card.remindDays ?? "" : 30, false, true);
+    reminder.min = 0;
+    reminder.step = 1;
+    reminder.inputMode = "numeric";
+    reminder.placeholder = "不提醒";
+    recordFields.append(el("small", "full wallet-hint", "填写到期日期后生效。填 0 只在到期当天提醒，留空关闭。"));
     const number = field("cardNumber", "卡号或证件号码（选填）", "text", "", false, true);
     number.maxLength = 128;
     number.autocomplete = "off";
@@ -290,10 +341,10 @@ async function editWalletCard(card) {
   } catch (error) { message($("#notice"), error.message); }
 }
 
-function walletExpiry(expiry) {
+function walletExpiry(expiry, remindDays = 30) {
   if (!expiry) return "未设到期日";
   const suffix = expiry < today ? "已过期" : expiry === today ? "今天到期" :
-    expiry <= addDays(today, 30) ? "即将到期" : "到期";
+    walletReminder({ expiry, remindDays }, today) !== null ? "即将到期" : "到期";
   return expiry.replaceAll("-", ".") + "  " + suffix;
 }
 
@@ -305,7 +356,9 @@ function openWalletCard(key, card, category) {
   dialog.setAttribute("aria-label", "卡片详情");
   const heading = el("header", "dialog-heading");
   heading.append(el("h2", "", card.name), button("关闭", () => dialog.close(), "life-link"));
-  const sub = el("p", "wallet-hint", category + " · " + walletExpiry(card.expiry));
+  const reminder = card.remindDays === null ? "不提醒" : card.remindDays ? "提前 " + card.remindDays + " 天提醒" : "到期当天提醒";
+  const sub = el("p", "wallet-hint", category + " · " + walletExpiry(card.expiry, card.remindDays) +
+    (card.expiry ? " · " + reminder : ""));
   const code = el("code");
   const photo = el("img", "wallet-preview");
   const error = el("p", "wallet-error");
@@ -427,8 +480,8 @@ function renderWallet() {
         const tag = el("span", "wallet-tag", categoryLabel(card));
         tag.prepend(icon(badges[card.category] || "wallet"));
         const foot = el("span", "wallet-foot");
-        const expiry = el("span", "", walletExpiry(card.expiry));
-        if (card.expiry && card.expiry <= addDays(today, 30)) expiry.className = "wallet-soon";
+        const expiry = el("span", "", walletExpiry(card.expiry, card.remindDays));
+        if (card.expiry && (card.expiry <= today || walletReminder(card, today) !== null)) expiry.className = "wallet-soon";
         foot.append(expiry, icon("right"));
         const info = el("span", "wallet-info");
         if (card.entry.number) info.append(el("span", "wallet-mask", "••••  ••••"));

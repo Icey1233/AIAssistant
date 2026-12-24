@@ -61,6 +61,7 @@ function useLogin(session) {
   document.documentElement.classList.remove("login-required");
   if (section === "settings") preferences();
   if (section === "wallet") renderWallet();
+  if (section === "today" && group === "personal") renderLife();
   resetMail();
   syncCloud();
 }

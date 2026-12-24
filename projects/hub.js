@@ -5,7 +5,7 @@ const extraPages = {
   checkins: { render: renderCheckins },
   meals: { render: renderMeals, add: addMealRecipe },
   cats: { render: renderCats, add: () => editCat() },
-  fitness: { render: renderFitness },
+  fitness: { render: renderFitness, add: () => editFitnessTask(fitnessDate || pickedDay || today) },
   house: { render: renderHouse, add: () => lifeEdit({ category: "chore" }) },
   pantry: { render: renderPantry },
   packing: { render: renderPacking, add: () => lifeEdit({ category: "check" }) },

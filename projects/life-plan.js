@@ -85,6 +85,7 @@ function planBar(day) {
   mode.setAttribute("aria-pressed", String(low));
   mode.prepend(icon("activity"));
   bar.append(mode);
+  if (day === today) bar.append(button("＋ 临时加练", () => editFitnessTask(day), "life-link"));
   const names = [...new Set(lifeItems("check").map(item => item.section))];
   for (const role of ["出门", "回家"]) {
     const name = names.find(value => packRole(value) === role);
@@ -132,7 +133,7 @@ function lifeDigest(day) {
   add("meals", "一周饮食", mealSummary(day) || "一键安排七天三餐", () => openMeals(day));
   add("cats", "猫咪档案", catSummary(day) || catProfiles().map(cat => cat.title).join(" · ") || "添加猫咪",
     () => { location.hash = "cats"; });
-  add("fitness", "健身记录", fitnessSummary(day), () => { location.hash = "fitness"; });
+  add("fitness", "健身专区", fitnessSummary(day), () => openFitness(day));
   return strip;
 }
 

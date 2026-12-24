@@ -6,7 +6,7 @@ const lifeNavigation = [
     ["todos", "check", "生活待办"], ["calendar", "clock", "生活日历", "", "新建待办"],
     ["inbox", "pencil", "随手记", "", "记一件事"]],
   ["生活", ["meals", "meals", "一周饮食", "", "添加菜谱"], ["cats", "cats", "猫咪档案", "", "添加猫咪"],
-    ["looks", "looks", "妆发与配饰", "", "常用模板"], ["fitness", "fitness", "健身记录"]],
+    ["looks", "looks", "妆发与配饰", "", "常用模板"], ["fitness", "fitness", "健身专区", "", "写健身计划"]],
   ["居家与出行", ["packing", "bag", "出门与回家", "", "添加物品"], ["pantry", "box", "物品与采购"],
     ["house", "broom", "家务轮值", "", "添加家务"], ["routines", "activity", "日常作息", "", "添加作息"],
     ["sop", "list", "常用流程", "", "新建 SOP"]],
@@ -230,7 +230,7 @@ function lifeRow(item, day = today, caption = "") {
   mark.checked = completed;
   if (isFitnessRoutine(item) && fitnessLog(day)) {
     mark.disabled = true;
-    mark.title = "已记录训练，可在健身记录中修改";
+    mark.title = "已记录训练，可在健身专区中修改";
   }
   mark.setAttribute("aria-label", (completed ? "取消完成 " : "完成 ") + item.title);
   mark.onchange = async () => {
@@ -732,6 +732,25 @@ function lifeShortcuts(day, hour) {
   return shortcuts;
 }
 
+function homeNotice(symbol, title, detail, action) {
+  const line = button("", action, "home-notice");
+  line.append(icon(symbol), el("strong", "", title), el("span", "", detail), icon("right"));
+  return line;
+}
+
+function homeNotices(day) {
+  const host = el("section", "home-notices");
+  const cards = el("div", "home-wallet-notices");
+  host.append(el("h2", "", "今日通知"), cards);
+  fitnessHomeNotices(host, day);
+  walletHomeNotices(cards, day).catch(() => {
+    if (cards.isConnected && group === "personal" && section === "today" && activeLogin(cloudSession)) {
+      cards.append(homeNotice("wallet", "暂时无法读取到期提醒", "查看卡包", () => { location.hash = "wallet"; }));
+    }
+  });
+  return host;
+}
+
 function renderLife() {
   const day = pickedDay || today;
   const now = new Date();
@@ -745,6 +764,7 @@ function renderLife() {
   const tasks = plannedTasks().filter(r => pickedDay ? r.plan === day || r.due === day : taskRank(r) < 5);
   const queue = pickedDay ? [] : lifeSuggestions(plan, daySettings(day).low ? [] : tasks, chores, clock);
   const wrap = el("section", "life-home");
+  if (day === today) wrap.append(homeNotices(day));
   const current = queue.find(item => item.id === lifeChoice) || queue[0];
   const lead = el("div", "life-lead");
   lead.append(lifeHero(day, queue, current, clock), lifeTimeline(day, plan, tasks, chores, current, clock));
