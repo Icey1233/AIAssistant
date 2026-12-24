@@ -6,7 +6,7 @@ const lifeNavigation = [
     ["todos", "check", "生活待办"], ["calendar", "clock", "生活日历", "", "新建待办"],
     ["inbox", "pencil", "随手记", "", "记一件事"]],
   ["生活", ["meals", "meals", "一周饮食", "", "添加菜谱"], ["cats", "cats", "猫咪档案", "", "添加猫咪"],
-    ["looks", "looks", "妆发与配饰", "", "常用模板"], ["fitness", "fitness", "健身专区", "", "写健身计划"]],
+    ["looks", "looks", "穿搭·妆发·配饰", "", "常用模板"], ["fitness", "fitness", "健身专区", "", "写健身计划"]],
   ["居家与出行", ["packing", "bag", "出门与回家", "", "添加物品"], ["pantry", "box", "物品与采购"],
     ["house", "broom", "家务轮值", "", "添加家务"], ["routines", "activity", "日常作息", "", "添加作息"],
     ["sop", "list", "常用流程", "", "新建 SOP"]],
@@ -764,19 +764,12 @@ function renderLife() {
   const tasks = plannedTasks().filter(r => pickedDay ? r.plan === day || r.due === day : taskRank(r) < 5);
   const queue = pickedDay ? [] : lifeSuggestions(plan, daySettings(day).low ? [] : tasks, chores, clock);
   const wrap = el("section", "life-home");
+  wrap.append(lookPreview(day, clock));
   if (day === today) wrap.append(homeNotices(day));
   const current = queue.find(item => item.id === lifeChoice) || queue[0];
   const lead = el("div", "life-lead");
   lead.append(lifeHero(day, queue, current, clock), lifeTimeline(day, plan, tasks, chores, current, clock));
-  const hint = lookHint(day, clock);
-  if (hint) wrap.append(hint);
   wrap.append(lead);
-  if (day === today && lifeWeek(day).weekday >= 6) {
-    const next = addDays(lifeWeek(day).monday, 7);
-    const link = button("安排下周妆发与配饰", () => { lookWeek = next; location.hash = "looks"; }, "life-link");
-    link.prepend(icon("looks"));
-    wrap.append(link);
-  }
   const undo = lifeUndoButton(day);
   if (undo) wrap.append(undo);
   if (day <= today) wrap.append(checkinStrip(day));

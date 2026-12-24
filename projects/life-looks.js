@@ -13,19 +13,19 @@ function lookFor(day) {
 
 function validateLook(item) {
   if (!validDay(item.onDay) || item.id !== "look:" + item.onDay ||
-      typeof item.hair !== "string" || typeof item.makeupStyle !== "string" ||
+      (item.outfit !== undefined && typeof item.outfit !== "string") || typeof item.hair !== "string" || typeof item.makeupStyle !== "string" ||
       !["随心", "不化妆", "化妆"].includes(item.makeup) || !Array.isArray(item.supplies) ||
       !item.supplies.every(s => typeof s?.id === "string" && (s.slot === undefined || typeof s.slot === "string") && typeof s.title === "string" && s.title.trim())) {
-    throw new Error("请检查妆发日期、发型和用品。");
+    throw new Error("请检查搭配日期、穿搭和用品。");
   }
-  if (!item.hair && item.makeup === "随心" && !item.supplies.length && !item.note) {
+  if (!item.outfit?.trim() && !item.hair && item.makeup === "随心" && !item.supplies.length && !item.note) {
     throw new Error("随意填一项就好，想留白也可以直接取消。");
   }
 }
 
 function lookText(item) {
   const style = item.makeup === "化妆" ? item.makeupStyle || "化妆" : item.makeup;
-  return [item.hair, style === "随心" ? "" : style].filter(Boolean).join(" · ");
+  return [item.outfit, item.hair, style === "随心" ? "" : style].filter(Boolean).join(" · ");
 }
 
 function lookSupplies(item) {
@@ -50,19 +50,47 @@ function washNote(item, day, clock) {
   return look ? "今日搭配 · " + lookDetails(look) : "";
 }
 
-function lookHint(day, clock) {
-  const item = lookMorning(day, clock);
-  if (!item) return null;
-  const aside = el("aside", "look-hint");
-  const info = button("", () => editLook(day), "look-hint-text");
-  info.append(icon("looks"), el("strong", "", "今日搭配"), el("span", "", lookDetails(item)));
-  const dismiss = button("今天随意", () => {
-    remember("dismissedLook", day + ":" + item.updated);
-    renderLife();
+function lookPreview(day, clock) {
+  const board = el("section", "look-preview");
+  const heading = el("header");
+  const name = el("h2", "", "穿搭 · 妆发 · 配饰");
+  name.prepend(icon("looks"));
+  const weekly = button(day === today && lifeWeek(day).weekday >= 6 ? "安排下周" : "一周搭配", () => {
+    lookWeek = day === today ? lookMonday(day) : lifeWeek(day).monday;
+    location.hash = "looks";
   }, "life-link");
-  dismiss.title = "收起今天的提示，保留计划";
-  aside.append(info, dismiss);
-  return aside;
+  weekly.append(icon("right"));
+  heading.append(name, weekly);
+  const morning = lookMorning(day, clock);
+  const days = el("div", "look-preview-days");
+  for (const date of [day, addDays(day, 1)]) {
+    const item = lookFor(date);
+    const label = date === today ? "今天" : date === addDays(today, 1) ? "明天" : shortDay(date);
+    const card = button("", () => editLook(date), "look-preview-day");
+    const content = el("span");
+    const dismissed = item && date === today && preference("dismissedLook", "") === date + ":" + item.updated;
+    const summary = item ? lookText(item) : "";
+    const extra = item ? [lookSupplies(item).join("、"), item.note].filter(Boolean).join(" · ") : "";
+    if (dismissed) content.append(el("span", "", "随心搭配 · 查看原计划"));
+    else if (item) {
+      content.append(el("strong", "", summary || extra));
+      if (summary && extra) content.append(el("small", "", extra));
+    } else {
+      content.append(el("span", "", date === today ? "随心穿，点此安排" : "提前准备搭配"));
+    }
+    card.append(el("b", "", label), content, icon(item ? "pencil" : "plus"));
+    days.append(card);
+  }
+  board.append(heading, days);
+  if (morning) {
+    const dismiss = button("今天随意", () => {
+      remember("dismissedLook", day + ":" + morning.updated);
+      renderLife();
+    }, "life-link");
+    dismiss.title = "收起今天的搭配和洗漱提示，保留计划";
+    board.append(dismiss);
+  }
+  return board;
 }
 
 function lookPicker(supplies) {
@@ -134,10 +162,11 @@ function editLook(day, template) {
   const extras = [];
   beginDialog(shortDay(day) + " · 周" + "一二三四五六日"[weekday - 1] + "的搭配", "保存安排", async data => {
     await saveLook(day, item, extras.filter(box => box.checked).map(box => box.value), {
-      hair: data.hair.trim(), makeup: data.makeup, makeupStyle: data.makeup === "化妆" ? data.makeupStyle.trim() : "",
+      outfit: data.outfit.trim(), hair: data.hair.trim(), makeup: data.makeup, makeupStyle: data.makeup === "化妆" ? data.makeupStyle.trim() : "",
       supplies: [...new Map([...selected.values(), ...products.values()].map(s => [s.id, s])).values()], note: data.note.trim(),
     });
   });
+  field("outfit", "穿搭（选填）", "text", source.outfit, false, true).placeholder = "比如 米色毛衣、深蓝牛仔裤、短靴";
   const hair = field("hair", "发型", "text", source.hair);
   hair.placeholder = "比如低马尾";
   const makeup = field("makeup", "化妆吗", ["随心", "不化妆", "化妆"], source.makeup || "随心");
@@ -194,7 +223,7 @@ function renderLooks() {
   const stock = button("添加物品", () => lifeEdit({ category: "stock" }), "life-link");
   stock.prepend(icon("plus"));
   header.append(dates, tabs, stock);
-  root.append(header, el("p", "look-intro", "只排想搭配的日子。早晨洗漱时，生活手帐会显示当天的搭配。"));
+  root.append(header, el("p", "look-intro", "只安排想搭配的日子。生活手帐会展示今天和明天的搭配，早晨洗漱时轻轻提示。"));
   for (let i = 0; i < 7; i++) {
     const day = addDays(monday, i);
     const item = lookFor(day);
@@ -223,7 +252,9 @@ function renderLooks() {
   results.replaceChildren(root);
 }
 
+const wardrobeSlots = ["上装", "下装", "连衣裙", "套装", "外套", "内搭", "鞋子", "袜子", "包包", "腰带", "围巾", "手套"];
 const lookGroups = [
+  ["衣服与鞋包", wardrobeSlots],
   ["眼镜与护理", ["隐形眼镜", "美瞳", "框架眼镜", "保湿霜", "防晒", "润唇膏"]],
   ["底妆与定妆", ["妆前乳", "隔离", "素颜霜", "粉底", "气垫", "遮瑕", "散粉", "粉饼", "定妆喷雾"]],
   ["眉眼", ["眉笔", "眉粉", "染眉膏", "眼部打底", "眼影", "眼线", "卧蚕笔", "睫毛夹", "睫毛打底", "睫毛膏", "假睫毛", "双眼皮贴"]],
@@ -259,7 +290,7 @@ function editLookTemplate() {
     await persist([next]);
     refreshView();
   });
-  recordFields.append(el("p", "full look-tip", "点选常用品类，排妆发时会放在最前面。其他品类仍可展开，已经选好的搭配会保留。"));
+  recordFields.append(el("p", "full look-tip", "点选常用品类，安排搭配时会放在最前面。其他品类仍可展开，已经选好的搭配会保留。"));
   for (const [name, slots] of lookGroups) {
     const group = el("div", "full look-pins");
     group.append(el("strong", "", name));
@@ -282,6 +313,12 @@ function editLookTemplate() {
 
 function lookMatches(item, slot) {
   const aliases = {
+    上装: ["上衣", "上装", "毛衣", "针织", "衬衫", "打底衫", "卫衣", "T恤", "短袖", "背心"],
+    下装: ["裤", "半裙", "半身裙", "短裙", "下装"], 连衣裙: ["连衣裙", "长裙", "吊带裙"],
+    外套: ["外套", "大衣", "羽绒", "风衣", "西装", "夹克", "棉服", "开衫"],
+    内搭: ["内搭", "打底", "背心", "保暖衣"], 鞋子: ["鞋", "靴"], 袜子: ["袜"],
+    包包: ["背包", "挎包", "包包", "手袋", "手提包", "托特", "通勤包", "肩包", "腋下包", "帆布包"],
+    腰带: ["腰带", "皮带", "腰封"],
     隐形眼镜: ["隐形", "日抛", "月抛", "年抛", "美瞳"], 美瞳: ["彩瞳", "美瞳"],
     耳饰: ["耳环", "耳钉", "耳坠", "耳夹", "耳圈", "耳饰"], 项链: ["项链", "锁骨链", "颈链", "颈圈"],
     手链: ["手链", "手串", "手绳"], 腕表: ["腕表", "手表"], 戒指: ["戒指", "指环", "尾戒"],
@@ -298,7 +335,7 @@ function lookProducts(supplies) {
   const favorites = new Set(lookTemplateRecord()?.lookSlots ?? defaultLookSlots);
   const root = el("div", "full look-products");
   const chosen = el("div", "look-chips");
-  root.append(el("strong", "", "用哪一款"), el("small", "", "点品类选具体物品，素颜也能搭首饰。"), chosen);
+  root.append(el("strong", "", "从物品库挑选"), el("small", "", "点品类选单品，也可以只写上面的穿搭。"), chosen);
   const chooser = el("div", "look-chooser");
   const controls = new Map();
   let active = "";
@@ -371,11 +408,17 @@ function lookProducts(supplies) {
   }
   const known = new Set(lookGroups.flatMap(([, slots]) => slots));
   for (const slot of selected.keys()) if (!known.has(slot)) favorites.add(slot);
+  const clothes = wardrobeSlots.filter(slot => !favorites.has(slot));
+  if (clothes.length) {
+    root.append(el("small", "look-option-label", "衣服与鞋包"));
+    group(root, clothes);
+  }
+  root.append(el("small", "look-option-label", "常用搭配"));
   group(root, favorites);
   const more = el("details", "look-more");
   more.append(el("summary", "", "更多品类"));
   for (const [name, slots] of lookGroups) {
-    const others = slots.filter(s => !favorites.has(s));
+    const others = slots.filter(s => !controls.has(s));
     if (!others.length) continue;
     more.append(el("small", "look-option-label", name));
     group(more, others);
