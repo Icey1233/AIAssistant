@@ -38,6 +38,7 @@ function lockAccount() {
   clearTimeout(setupTimer);
   clearTimeout(cloudTimer);
   cloudSession = null;
+  resetWallet();
   setCloudStatus("尚未登录");
   resetMail();
   document.documentElement.classList.add("login-required");
@@ -59,6 +60,8 @@ function useLogin(session) {
   loginDialog.close();
   document.documentElement.classList.remove("login-required");
   if (section === "settings") preferences();
+  if (section === "wallet") renderWallet();
+  if (section === "today" && group === "personal") renderLife();
   resetMail();
   syncCloud();
 }
@@ -102,6 +105,17 @@ async function firstDevice() {
   return device;
 }
 
+async function loginKeys(password, salt) {
+  // Independent derivations keep the data encryption key in the browser.
+  const base = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({
+    name: "PBKDF2", salt: encoder.encode("login:" + salt), iterations: 600000, hash: "SHA-256",
+  }, base, 256);
+  const proof = await cloudDigest(bits);
+  const key = await passwordKey(password, encoder.encode("data:" + salt));
+  return { proof, key };
+}
+
 async function showLogin(epoch) {
   const device = await firstDevice();
   let start;
@@ -134,24 +148,18 @@ async function showLogin(epoch) {
     loginButton.disabled = true;
     message(loginError);
     try {
-      // Independent derivations keep the data encryption key in the browser.
-      const password = loginPassword.value;
-      const base = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
-      const bits = await crypto.subtle.deriveBits({
-        name: "PBKDF2", salt: encoder.encode("login:" + start.salt), iterations: 600000, hash: "SHA-256",
-      }, base, 256);
-      const proof = await cloudDigest(bits);
-      const key = await passwordKey(password, encoder.encode("data:" + start.salt));
+      const { proof, key } = await loginKeys(loginPassword.value, start.salt);
+      const generation = start.generation ?? 2;
       if (epoch !== loginEpoch) return;
-      const { token, until } = await authRequest("login", { device, salt: start.salt, proof });
+      const { token, until } = await authRequest("login", { device, salt: start.salt, proof, generation });
       if (epoch !== loginEpoch) return;
       const id = preference("cloudDevice", crypto.randomUUID());
       const revision = crypto.randomUUID();
       const sealed = await cloudEncrypt(key, sessionSlot, encoder.encode(token));
-      await directoryHandle({ id, key, until, sealed, revision }, sessionSlot);
+      await directoryHandle({ id, key, until, sealed, revision, generation, salt: start.salt }, sessionSlot);
       remember("cloudDevice", id);
       remember(loginRevision, revision);
-      useLogin({ id, key, token, until, revision });
+      useLogin({ id, key, token, until, revision, generation, salt: start.salt });
     } catch (error) {
       if (epoch !== loginEpoch) return;
       message(loginError, error.status ? error.message : "登录未完成，请检查网络和浏览器存储权限。");
@@ -172,7 +180,8 @@ async function restoreLogin() {
       const bytes = await cloudDecrypt(saved.key, sessionSlot, await saved.sealed.arrayBuffer());
       const token = new TextDecoder().decode(bytes);
       try {
-        const { until } = await authRequest("verify", { token });
+        const { until, generation = 2 } = await authRequest("verify", { token });
+        if (generation !== (saved.generation ?? 2)) throw new Error("登录版本不一致。");
         if (epoch === loginEpoch) useLogin({ ...saved, token, until });
         return;
       } catch (error) {

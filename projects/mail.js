@@ -8,7 +8,7 @@ const mailProviders = {
   feishu: ["飞书邮箱", "第三方邮箱客户端专用密码", "https://www.feishu.cn/hc/zh-CN/articles/902478147400"],
 };
 const mailNames = Object.keys(mailProviders);
-const mailRoot = cloudRoot + "mail/";
+const mailRoot = session => cloudRoot(session) + "mail/";
 const mailboxes = new Map();
 const mailBusy = new Set();
 const mailBlocked = new Set();
@@ -48,7 +48,7 @@ async function mailRequest(session, account, params) {
 // Separate the encrypted login, lightweight sync timestamp and compressed headers.
 // The regular project snapshot, backups and AI search never include mail.
 async function mailGet(session, name, compressed = false) {
-  const path = mailRoot + name;
+  const path = mailRoot(session) + name;
   const client = await cloudClient(session);
   try {
     const { content } = await client.get(path);
@@ -64,7 +64,7 @@ async function mailGet(session, name, compressed = false) {
 }
 
 async function mailPut(session, name, value, compressed = false) {
-  const path = mailRoot + name;
+  const path = mailRoot(session) + name;
   const json = JSON.stringify(value);
   const bytes = compressed
     ? await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer()
@@ -132,7 +132,7 @@ async function syncProvider(session, provider, force) {
 
   // Devices reading the same checkpoint compete for one short-lived sync slot.
   const client = await cloudClient(session);
-  const slot = mailRoot + id + "/checks/" + (state.time || 0) + "-" + Math.floor(Date.now() / 60000);
+  const slot = mailRoot(session) + id + "/checks/" + (state.time || 0) + "-" + Math.floor(Date.now() / 60000);
   try {
     await client.put(slot, new Blob(["1"]), { headers: { "x-oss-forbid-overwrite": "true" } });
   } catch (error) {
@@ -166,7 +166,7 @@ async function runMailbox(provider, action) {
       checkMailSession(session);
       return action(session);
     };
-    if (navigator.locks) await navigator.locks.request(mailRoot + provider, execute);
+    if (navigator.locks) await navigator.locks.request(mailRoot(session) + provider, execute);
     else await execute();
   } catch (error) {
     if (session === cloudSession) mailErrors.set(provider, mailError(error));
@@ -178,7 +178,7 @@ async function runMailbox(provider, action) {
 }
 
 function checkMail(force = false, providers = mailNames) {
-  if (demo || !cloudSession || document.hidden || !navigator.onLine) return;
+  if (migrationBusy || demo || !cloudSession || document.hidden || !navigator.onLine) return;
   clearTimeout(mailTimer);
   if (force) {
     for (const provider of providers) mailBlocked.delete(provider);
@@ -190,7 +190,7 @@ function checkMail(force = false, providers = mailNames) {
 
 function planMail() {
   clearTimeout(mailTimer);
-  if (demo || !cloudSession || document.hidden || !navigator.onLine || mailBusy.size) return;
+  if (migrationBusy || demo || !cloudSession || document.hidden || !navigator.onLine || mailBusy.size) return;
   const now = Date.now();
   let due = mailNext || now + mailInterval;
   for (const [provider, state] of mailboxes) {

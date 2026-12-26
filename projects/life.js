@@ -1,16 +1,16 @@
 "use strict";
 
-const lifePages = ["checkins", "house", "packing", "pantry", "shelf", "principles", "routines", "meals", "cats", "fitness"];
+const lifePages = ["checkins", "house", "packing", "pantry", "wallet", "looks", "english", "shelf", "principles", "routines", "meals", "cats", "fitness"];
 const lifeNavigation = [
   ["日常", ["today", "home", "生活手帐"], ["checkins", "chart", "打卡记录"],
     ["todos", "check", "生活待办"], ["calendar", "clock", "生活日历", "", "新建待办"],
     ["inbox", "pencil", "随手记", "", "记一件事"]],
   ["生活", ["meals", "meals", "一周饮食", "", "添加菜谱"], ["cats", "cats", "猫咪档案", "", "添加猫咪"],
-    ["fitness", "fitness", "健身记录"]],
+    ["looks", "looks", "穿搭·妆发·配饰", "", "常用模板"], ["fitness", "fitness", "健身专区", "", "写健身计划"]],
   ["居家与出行", ["packing", "bag", "出门与回家", "", "添加物品"], ["pantry", "box", "物品与采购"],
     ["house", "broom", "家务轮值", "", "添加家务"], ["routines", "activity", "日常作息", "", "添加作息"],
     ["sop", "list", "常用流程", "", "新建 SOP"]],
-  ["我的空间", ["shelf", "book", "书架", "", "添加书籍"], ["logs", "document", "生活日记"],
+  ["我的空间", ["wallet", "wallet", "卡包", "", "添加卡片"], ["english", "english", "英语学习", "", "记进度"], ["shelf", "book", "书架", "", "添加书籍"], ["logs", "document", "生活日记"],
     ["knowledge", "folder", "笔记库", "", "写笔记"], ["principles", "compass", "生活准则", "", "添加准则"]],
   ["更多", ["overview", "folder", "个人项目"], ["resources", "globe", "常用资源"], ["files", "archive", "附件中心"],
     ["trash", "trash", "回收站"], ["settings", "device", "偏好与连接"]],
@@ -47,6 +47,7 @@ function resetLifeView() {
   for (const key of lifePages) delete sections[key];
   houseFilter = "今天";
   selectedPack = "";
+  packReceipt = packRequest = "";
   lifeUndo = null;
   lifeImportStatus = "";
   lifeOpen.clear();
@@ -57,6 +58,9 @@ function resetLifeView() {
   resetMeals();
   resetCats();
   resetFitness();
+  resetWallet();
+  resetEnglish();
+  lookWeek = "";
   resetCheckins();
   lifeDraft = { text: "", kind: "inbox" };
   lifeSaved = null;
@@ -227,7 +231,7 @@ function lifeRow(item, day = today, caption = "") {
   mark.checked = completed;
   if (isFitnessRoutine(item) && fitnessLog(day)) {
     mark.disabled = true;
-    mark.title = "已记录训练，可在健身记录中修改";
+    mark.title = "已记录训练，可在健身专区中修改";
   }
   mark.setAttribute("aria-label", (completed ? "取消完成 " : "完成 ") + item.title);
   mark.onchange = async () => {
@@ -245,7 +249,7 @@ function lifeRow(item, day = today, caption = "") {
   const edit = button("", () => lifeEdit(item), "life-name");
   edit.title = "编辑 " + item.title;
   edit.append(el("span", "", item.title));
-  const sub = [caption, item.note].filter(Boolean).join(" · ");
+  const sub = [caption, washNote(item, day, new Date().toTimeString().slice(0, 5)), item.note].filter(Boolean).join(" · ");
   if (sub) edit.append(el("small", "", sub));
   row.append(edit);
   if (item.related) row.append(button("清单", () => openPack(item.related, day), "life-link"));
@@ -303,11 +307,53 @@ function openPack(name, day = today) {
   selectedPack = name;
   location.hash = "packing";
 }
+// A link can only append the exact pre-approved batch. Never accept arbitrary URL writes.
+const approvedPackDigest = "1bbc047ce01436834722708fe64e1c948f2e1bf822ab92c53e3d5bac154500a0";
+let packReceipt = "";
+async function applyPackRequest(session) {
+  const payload = packRequest;
+  if (!payload || demo || group !== "personal" || section !== "packing" || !activeLogin(session)) return;
+  if (payload.length > 4096 || await cloudDigest(encoder.encode(payload)) !== approvedPackDigest) {
+    packRequest = "";
+    packReceipt = "链接不完整或无效，未更改清单。";
+    if (group === "personal" && section === "packing") renderPacking();
+    return;
+  }
+  if (packRequest !== payload || !activeLogin(session) || group !== "personal" || section !== "packing") return;
+  const bytes = Uint8Array.from(atob(payload.replaceAll("-", "+").replaceAll("_", "/")), c => c.charCodeAt(0));
+  const [, name, ...titles] = JSON.parse(new TextDecoder().decode(bytes));
+  const list = lifeItems("check").filter(r => r.section === name);
+  let count = 0;
+  if (!list.length) {
+    packReceipt = "同步后没有找到原清单，未添加物品。";
+  } else {
+    const existing = new Set(list.filter(item => !item.onDay).map(item => item.title.trim()));
+    const batch = titles.map((title, i) => ({
+      title, section: name, category: "check", dayType: "上班日", cycle: "每日",
+      sourceKey: "pack-" + approvedPackDigest + "-" + i,
+    })).filter(row => !existing.has(row.title));
+    count = await lifeImport(batch);
+    if (group !== "personal" || !activeLogin(session)) return;
+    selectedPack = name;
+    packReceipt = count ? "已加入「" + name + "」" + count + " 项，上班日显示。" : "清单已处理，未重复添加。";
+  }
+  packRequest = "";
+  if (section === "packing") renderPacking();
+  return count;
+}
+
 function renderPacking() {
   const items = lifeItems("check");
   const names = [...new Set(items.map(r => r.section || "其他"))];
   if (!names.includes(selectedPack)) selectedPack = names[0] || "";
   const main = el("section", "life-page");
+  if (packRequest || packReceipt) {
+    const paused = packRequest && cloudStatus.startsWith("同步暂停");
+    const status = el("p", "paper", paused ? cloudStatus : packRequest ? "同步后将自动加入清单，请稍候…" : packReceipt);
+    if (paused) status.append(button("重试", () => syncCloud(), "life-link"));
+    status.setAttribute("role", "status");
+    main.append(status);
+  }
   const day = packedDay || today;
   if (packedDay) main.append(button("回到今天", () => {
     packedDay = "";
@@ -410,7 +456,7 @@ function renderRoutines() {
   function entry(item) {
     const row = button("", () => lifeEdit(item), "routine-edit");
     const text = el("span");
-    text.append(el("strong", "", item.title), el("small", "", lifeCycleLabel(item)));
+    text.append(el("strong", "", item.title), el("small", "", [lifeCycleLabel(item), !allRoutines && washNote(item, day, new Date().toTimeString().slice(0, 5))].filter(Boolean).join(" · ")));
     row.append(el("time", "", [item.time || "随时", item.endTime].filter(Boolean).join(" – ")), text, icon("right"));
     return row;
   }
@@ -510,7 +556,7 @@ function lifeHero(day, queue, item, clock) {
     const inspect = button(item.title, () => preview(item));
     inspect.title = "查看详情";
     heading.append(inspect);
-    const note = lifeNote(item);
+    const note = [washNote(item, day, clock), lifeNote(item)].filter(Boolean).join(" · ");
     if (note) caption.append(button(note, () => preview(item), "life-focus-note"));
     const done = button("完成", async () => {
       done.disabled = true;
@@ -639,7 +685,7 @@ function lifeTimeline(day, plan, tasks, chores, current, clock) {
     }, "life-next");
     const label = el("span", "life-next-label");
     label.append(el("span", "", item.title));
-    const note = lifeNote(item);
+    const note = [washNote(item, day, clock), lifeNote(item)].filter(Boolean).join(" · ");
     if (note) label.append(el("span", "life-next-note", note));
     row.append(el("time", "", item.time || "待办"), label);
     if (items.length > 1) row.append(el("small", "", "另 " + (items.length - 1) + " 件"));
@@ -729,6 +775,25 @@ function lifeShortcuts(day, hour) {
   return shortcuts;
 }
 
+function homeNotice(symbol, title, detail, action) {
+  const line = button("", action, "home-notice");
+  line.append(icon(symbol), el("strong", "", title), el("span", "", detail), icon("right"));
+  return line;
+}
+
+function homeNotices(day) {
+  const host = el("section", "home-notices");
+  const cards = el("div", "home-wallet-notices");
+  host.append(el("h2", "", "今日通知"), cards);
+  fitnessHomeNotices(host, day);
+  walletHomeNotices(cards, day).catch(() => {
+    if (cards.isConnected && group === "personal" && section === "today" && activeLogin(cloudSession)) {
+      cards.append(homeNotice("wallet", "暂时无法读取到期提醒", "查看卡包", () => { location.hash = "wallet"; }));
+    }
+  });
+  return host;
+}
+
 function renderLife() {
   const day = pickedDay || today;
   const now = new Date();
@@ -742,6 +807,8 @@ function renderLife() {
   const tasks = plannedTasks().filter(r => pickedDay ? r.plan === day || r.due === day : taskRank(r) < 5);
   const queue = pickedDay ? [] : lifeSuggestions(plan, daySettings(day).low ? [] : tasks, chores, clock);
   const wrap = el("section", "life-home");
+  wrap.append(lookPreview(day, clock));
+  if (day === today) wrap.append(homeNotices(day));
   const current = queue.find(item => item.id === lifeChoice) || queue[0];
   const lead = el("div", "life-lead");
   lead.append(lifeHero(day, queue, current, clock), lifeTimeline(day, plan, tasks, chores, current, clock));
