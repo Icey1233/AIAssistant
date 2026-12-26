@@ -41,3 +41,11 @@
 - 截图和视频按 `media` 的顺序显示。视频建议使用 H.264 编码的 MP4。`poster` 是播放前显示的封面，可省略。
 - `uploadedAt` 可写日期 `2026-12-14`，也可写具体时间，例如 `2026-12-14T20:30:00+08:00`。带具体时间时，专区按北京时间显示。
 - 用 GitHub 网页上传到仓库时，每个文件上限是 25 MiB。安装包可以作为 GitHub Release 附件上传，再把附件的下载地址填入 `downloads`。 [上传文件](https://docs.github.com/en/repositories/working-with-files/managing-files/adding-a-file-to-a-repository) · [发布安装包](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
+
+## Skill 目录
+
+`skills/` 是独立的 Skill 页面。项目管理页的顶部导航可以进入它，Skill 页面不提供返回项目管理的链接。公开 Skill 的预览文件放在 `skills/content/`，可以通过 `skills/?skill=技能ID` 直接打开预览。
+
+目录和 Skill 都有 `visibility` 字段。Skill 自己的字段优先于目录字段，因此一个目录可以同时包含公开和私密 Skill。状态使用 `maintenance`、`unuploaded` 和 `stopped`，页面分别显示“正在维护”“未上传”和“停止维护”。
+
+私密 Skill 的正文不能放在 Pages 仓库中。把正文作为对象上传到私有 OSS 的 `aiassistant/v2/skills/` 目录，并把 `catalog.json` 中对应 Skill 的 `privateObject` 写成对象名。页面会复用工具的共享登录密码，登录会话通过云函数校验后才读取私密对象。私密下载也由云函数返回，未登录用户无法通过对象地址读取内容。

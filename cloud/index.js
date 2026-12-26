@@ -58,6 +58,19 @@ async function authStorage(context) {
   return client;
 }
 
+let skillStorage;
+async function privateSkillStorage(context, seconds = 900) {
+  if (skillStorage?.expires > Date.now() + 60000) return skillStorage.client;
+  const auth = await assume(context, dataRoot, seconds);
+  const client = new OSS({
+    region: "oss-cn-beijing", bucket: "super-auto", secure: true, authorizationV4: true,
+    accessKeyId: auth.AccessKeyId, accessKeySecret: auth.AccessKeySecret, stsToken: auth.SecurityToken,
+    timeout: 6000,
+  });
+  skillStorage = { client, expires: Date.parse(auth.Expiration) };
+  return client;
+}
+
 async function read(client, name) {
   try {
     const result = await client.get(privateRoot + name);
@@ -94,6 +107,21 @@ async function sessionAction(client, context, input) {
     // STS enforces a 15-minute minimum. The UI and the mail API enforce the exact deadline.
     const seconds = Math.min(3600, Math.max(900, Math.floor(remaining / 1000)));
     return reply(200, await assume(context, dataRoot, seconds));
+  }
+  if (input.action === "skill") {
+    if (typeof input.id !== "string" || !/^[a-z0-9][a-z0-9_-]{1,80}$/.test(input.id)) return reply(400);
+    const skillClient = await privateSkillStorage(context, Math.min(3600, Math.max(900, Math.floor(remaining / 1000))));
+    try {
+      const result = await skillClient.get(dataRoot + "skills/" + input.id);
+      const content = Buffer.isBuffer(result.content) ? result.content : Buffer.from(result.content);
+      if (input.format === "download") {
+        return reply(200, { name: input.name || input.id, type: input.type || "application/octet-stream", data: content.toString("base64") });
+      }
+      return reply(200, { type: result.res?.headers?.["content-type"] || "text/markdown; charset=utf-8", content: content.toString("utf8") });
+    } catch (error) {
+      if (error.code === "NoSuchKey") return reply(404, { error: "skill_missing" });
+      throw error;
+    }
   }
   return reply(200, { until: session.until });
 }
@@ -142,13 +170,13 @@ exports.handler = async function (event, context) {
     if (http.method === "OPTIONS") return reply(204);
     if (http.method !== "POST" || typeof request.body !== "string" || request.body.length > 2048) return reply(400);
     input = JSON.parse(request.isBase64Encoded ? Buffer.from(request.body, "base64").toString() : request.body);
-    if (!["start", "login", "approve", "storage", "verify", "logout"].includes(input?.action)) return reply(400);
+    if (!["start", "login", "approve", "storage", "skill", "verify", "logout"].includes(input?.action)) return reply(400);
   } catch {
     return reply(400);
   }
   try {
     const client = await authStorage(context);
-    if (["storage", "verify", "logout"].includes(input.action)) return await sessionAction(client, context, input);
+    if (["storage", "skill", "verify", "logout"].includes(input.action)) return await sessionAction(client, context, input);
     return await authenticate(client, input, http.sourceIp || "unknown");
   } catch (error) {
     if (error.status === 409) return reply(409);
