@@ -18,3 +18,7 @@
 3. 在香港地域为邮箱函数上传 `aiassistant-mail.zip`。两个函数使用 HTTPS 触发器，允许 POST 和 OPTIONS，选择匿名调用，由函数校验来源和登录状态。香港函数向北京函数验证会话后才连接邮箱。FC 默认网关会添加跨域响应头，函数内重复设置会导致浏览器拒绝响应。请保持请求和响应正文日志关闭。
 4. 设定 Bucket 跨域规则。来源为 `https://icey1233.github.io`，允许 GET、PUT、HEAD，允许请求头 `authorization`、`content-type`、`x-oss-*`，暴露响应头 `ETag` 和 `x-oss-request-id`。
 5. 仅首次初始化时，管理员从本机向北京函数提交 `approve` 请求，`device` 为目标浏览器显示的设备标识，`setup` 取自本机初始化文件。24 小时内在该浏览器设置密码。设置完成后初始化入口自动关闭。其他设备直接使用同一密码登录。
+
+## Skill 私密正文
+
+Skill 管理界面通过 `skill-storage` action 获取只允许访问 `aiassistant/v2/skills/` 的短时 STS 凭证，正文直接上传到该目录。公开 Skill 页面使用 `skill` action，函数先确认当前七天会话，再由服务端读取对象并返回最多 1 MiB 内容。更新 `cloud/index.js` 后需要重新部署 `aiassistant-sts` 函数，静态页面更新不会自动更新云函数。

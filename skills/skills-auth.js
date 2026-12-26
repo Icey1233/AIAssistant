@@ -7,6 +7,7 @@ const skillEncoder = new TextEncoder();
 const skillTextDecoder = new TextDecoder();
 let skillSession = null;
 let skillLoginPromise = null;
+let skillRestorePromise = null;
 
 function skillDigest(data) {
   return crypto.subtle.digest("SHA-256", data).then((hash) =>
@@ -41,7 +42,7 @@ async function skillRequest(action, payload = {}) {
     body: JSON.stringify({ action, ...payload }), signal: AbortSignal.timeout(22000),
   });
   if (response.ok) return response.json();
-  const messages = { 401: "密码不正确，请重新输入。", 403: "请先在工具中完成首次设置。", 404: "这个 Skill 还没有上传。", 429: "尝试次数过多，请稍后再试。" };
+  const messages = { 401: "登录已过期或密码不正确，请重新登录。", 403: "请先在工具中完成首次设置。", 404: "这个 Skill 还没有上传。", 409: "登录版本已更新，请重新登录后再试。", 413: "这个 Skill 超过 1 MiB 限制，请拆分后上传。", 429: "尝试次数过多，请稍后再试。" };
   const error = new Error(messages[response.status] || "登录服务暂时不可用，请稍后重试。");
   error.status = response.status;
   throw error;
@@ -55,16 +56,19 @@ async function skillUseSession(saved, token, until) {
 }
 
 async function skillRestoreSession() {
-  try {
+  if (skillRestorePromise) return skillRestorePromise;
+  skillRestorePromise = (async () => { try {
     const saved = await skillDbValue(undefined, skillSessionSlot);
     if (!saved || !(saved.until > Date.now()) || !saved.key || !saved.sealed) return null;
     const sealed = saved.sealed instanceof Blob ? new Uint8Array(await saved.sealed.arrayBuffer()) : new Uint8Array(saved.sealed);
     const bytes = await crypto.subtle.decrypt({ name: "AES-GCM", iv: sealed.slice(0, 12),
       additionalData: skillEncoder.encode(skillSessionSlot) }, saved.key, sealed.slice(12));
     const token = skillTextDecoder.decode(bytes);
-    const result = await skillRequest("verify", { token });
+    const result = await skillRequest("verify", { token, generation: saved.generation ?? 2 });
+    if ((result.generation ?? 2) !== (saved.generation ?? 2)) return null;
     return skillUseSession(saved, token, result.until);
-  } catch { return null; }
+  } catch { return null; } })();
+  try { return await skillRestorePromise; } finally { skillRestorePromise = null; }
 }
 
 async function skillFirstDevice() {
@@ -80,16 +84,17 @@ async function skillFirstDevice() {
 async function skillDoLogin(password) {
   const device = await skillFirstDevice();
   const start = await skillRequest("start", { device });
+  const generation = start.generation ?? 2;
   const base = await crypto.subtle.importKey("raw", skillEncoder.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: skillEncoder.encode("login:" + start.salt), iterations: 600000, hash: "SHA-256" }, base, 256);
   const proof = await skillDigest(bits);
   const key = await skillPasswordKey(password, skillEncoder.encode("data:" + start.salt));
-  const result = await skillRequest("login", { device, salt: start.salt, proof });
+  const result = await skillRequest("login", { device, salt: start.salt, proof, generation });
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: skillEncoder.encode(skillSessionSlot) }, key, skillEncoder.encode(result.token)));
   const stored = new Uint8Array(iv.length + cipher.length);
   stored.set(iv); stored.set(cipher, iv.length);
-  const saved = { id: crypto.randomUUID(), key, until: result.until, sealed: stored.buffer, revision: crypto.randomUUID() };
+  const saved = { id: crypto.randomUUID(), key, until: result.until, sealed: new Blob([stored], { type: "application/octet-stream" }), revision: crypto.randomUUID(), generation, salt: start.salt };
   await skillDbValue(saved, skillSessionSlot);
   localStorage.setItem("AIAssistant.projects.v1." + skillSessionRevision, JSON.stringify(saved.revision));
   return skillUseSession(saved, result.token, result.until);
@@ -102,7 +107,7 @@ function skillShowLogin() {
   const input = document.querySelector("#skill-login-password");
   const error = document.querySelector("#skill-login-error");
   skillLoginPromise = new Promise((resolve, reject) => {
-    const finish = (callback, value) => { skillLoginPromise = null; form.onsubmit = null; callback(value); };
+    const finish = (callback, value) => { skillLoginPromise = null; form.onsubmit = null; dialog.oncancel = null; callback(value); };
     form.onsubmit = async (event) => {
       event.preventDefault();
       error.hidden = true;
@@ -110,6 +115,7 @@ function skillShowLogin() {
       catch (failure) { error.textContent = failure.message; error.hidden = false; input.select(); }
     };
     document.querySelector("#close-login").onclick = () => { dialog.close(); finish(reject, new Error("已取消登录。")); };
+    dialog.oncancel = (event) => { event.preventDefault(); dialog.close(); finish(reject, new Error("已取消登录。")); };
     input.value = "";
     dialog.showModal();
     input.focus();
@@ -125,13 +131,19 @@ async function skillEnsureLogin() {
 
 async function skillPrivateRequest(id, format = "content", meta = {}) {
   let session = await skillEnsureLogin();
-  try { return await skillRequest("skill", { token: session.token, id, format, ...meta }); }
+  try { return await skillRequest("skill", { token: session.token, generation: session.generation ?? 2, id, format, ...meta }); }
   catch (error) {
     if (error.status !== 401) throw error;
     skillSession = null;
     session = await skillShowLogin();
-    return skillRequest("skill", { token: session.token, id, format, ...meta });
+    return skillRequest("skill", { token: session.token, generation: session.generation ?? 2, id, format, ...meta });
   }
 }
+
+window.addEventListener("storage", (event) => {
+  if (event.key !== "AIAssistant.projects.v1." + skillSessionRevision) return;
+  skillSession = null;
+  document.querySelector("#access-state").textContent = "请重新登录后访问私密 Skill";
+});
 
 window.SkillAuth = { restore: skillRestoreSession, privateRequest: skillPrivateRequest };

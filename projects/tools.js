@@ -65,6 +65,7 @@ function preferences() {
     el("small", "", connection.model || "尚未配置"), button("配置接口", () => configureAI(preferences), "link-button"),
     button("清除配置", () => { remember("ai", {}); setCodexSession(null); preferences(); }));
   results.replaceChildren(view, ai);
+  if (!demo) results.append(skillManagerPanel());
   if (!demo) results.prepend(cloudPanel());
   if (!demo) results.append(box("Mac 定时提醒", el("p", "", "每天 09:30 早计划 · 18:30 工作收尾"),
     el("p", "", "上班日 10:30、15:30 喝水和活动"),

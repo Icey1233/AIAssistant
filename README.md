@@ -44,8 +44,10 @@
 
 ## Skill 目录
 
-`skills/` 是独立的 Skill 页面。项目管理页的顶部导航可以进入它，Skill 页面不提供返回项目管理的链接。公开 Skill 的预览文件放在 `skills/content/`，可以通过 `skills/?skill=技能ID` 直接打开预览。
+`skills/` 是独立的 Skill 页面。项目管理页的顶部导航可以进入它，Skill 页面不提供返回项目管理的链接。公开 Skill 的预览文件放在 `skills/content/`，可以通过 `skills/?skill=技能ID` 直接打开预览。每个卡片也提供独立链接复制按钮。
 
-目录和 Skill 都有 `visibility` 字段。Skill 自己的字段优先于目录字段，因此一个目录可以同时包含公开和私密 Skill。状态使用 `maintenance`、`unuploaded` 和 `stopped`，页面分别显示“正在维护”“未上传”和“停止维护”。
+目录和 Skill 都有 `visibility` 字段。Skill 自己的字段优先于目录字段，因此一个目录可以同时包含公开和私密 Skill。维护状态使用 `maintenance`、`unuploaded` 和 `stopped`，分别显示“正在维护”“未上传”和“停止维护”。`availability` 单独记录正文是否已上传。停止维护的正文仍可预览和下载，前提是正文确实已上传。
 
-私密 Skill 的正文不能放在 Pages 仓库中。把正文作为对象上传到私有 OSS 的 `aiassistant/v2/skills/` 目录，并把 `catalog.json` 中对应 Skill 的 `privateObject` 写成对象名。页面会复用工具的共享登录密码，登录会话通过云函数校验后才读取私密对象。私密下载也由云函数返回，未登录用户无法通过对象地址读取内容。
+在“项目管理 → 偏好与连接 → Skill 管理”可以新增 Skill 和分类、设置分类默认权限、编辑 Skill 元信息、导入或导出 `catalog.json`。新增 Skill 后填写名称、说明、分类、公开正文路径或私密对象名和下载文件名。公开正文放进 `skills/content/`，导出目录后替换仓库文件并发布。私密正文选中 Skill 后选择 Markdown 文件，再点“安全上传私密正文”。上传成功会把正文状态改为已上传、维护状态改为正在维护。再导出目录并发布元信息。上传使用共享登录会话换取只允许访问 `aiassistant/v2/skills/` 的短期凭证。单个正文限制为 1 MiB。
+
+Skill 正文不能放在 Pages 仓库中。私密预览和下载都先经过登录会话校验，再由云函数读取私有 OSS 对象。私密 Skill 的名称、描述和分类元数据放在公开目录文件里，因此这些字段会公开。真正私密的细节应只写在 Skill 正文中。

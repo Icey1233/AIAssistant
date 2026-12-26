@@ -35,6 +35,7 @@ h1 { margin-bottom: 10px; font: 600 clamp(32px, 5vw, 56px)/1.08 Georgia, "Songti
 .card-actions .primary, .primary { border-color: var(--ink); background: var(--ink); color: white; }
 .card-actions button:disabled { cursor: not-allowed; opacity: .45; }
 .notice { padding: 12px 14px; border-radius: 8px; background: #fff4dc; color: #79551c; }
+.notice-link { display: inline-block; margin-left: 8px; color: #69421e; font-weight: 650; overflow-wrap: anywhere; }
 .empty { padding: 50px 0; color: var(--muted); text-align: center; }
 footer { display: flex; justify-content: space-between; gap: 18px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 dialog { width: min(560px, calc(100% - 28px)); padding: 0; border: 0; border-radius: 16px; background: var(--paper); color: var(--ink); box-shadow: 0 24px 80px rgba(36,34,31,.24); }
@@ -55,6 +56,9 @@ dialog form, dialog > div { padding: 26px; }
 .markdown h1 { font-size: 1.6em; }
 .markdown p { margin: .7em 0; }
 .markdown ul, .markdown ol { padding-left: 1.4em; }
+.markdown blockquote { margin: 1em 0; padding: 5px 14px; border-left: 3px solid var(--accent); background: var(--wash); color: #62584d; }
+.markdown hr { height: 1px; margin: 22px 0; border: 0; background: var(--line); }
+.markdown a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .markdown pre { overflow: auto; padding: 14px; border-radius: 8px; background: #282522; color: #f7f2e9; }
 .markdown code { padding: 2px 4px; border-radius: 4px; background: #f0e9df; }
 @media (max-width: 680px) { .hero, .toolbar, footer { align-items: stretch; flex-direction: column; } .hero-meta { justify-content: flex-start; } .search { min-width: 0; } }
