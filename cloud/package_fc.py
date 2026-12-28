@@ -37,6 +37,7 @@ with TemporaryDirectory() as folder:
             sys.exit("请检查本机初始化文件的访问权限。")
         shutil.copyfile(source / "storage-policy.json", stage / "storage-policy.json")
         shutil.copyfile(source / "skills.js", stage / "skills.js")
+        shutil.copyfile(source / "skill-bundle.js", stage / "skill-bundle.js")
         shutil.copyfile(source.parent / "skills" / "seed.json", stage / "seed.json")
         (stage / "setup.sha256").write_bytes(hashlib.sha256(key.read_bytes()).digest())
     shutil.make_archive(str(target.with_suffix("")), "zip", folder)

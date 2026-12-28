@@ -113,7 +113,7 @@ dialog form,.metadata{display:grid;gap:15px}
 .edit-grid{display:grid;grid-template-columns:1.32fr 1fr;gap:24px}
 .draft .edit-grid{grid-template-columns:minmax(0,1fr)}
 .source{display:flex;flex-direction:column;min-width:0}
-.drop{min-height:94px;flex-direction:column;background:#f8f7ff;border:1.5px dashed #c2b4f2;gap:3px;color:#5c40c7;white-space:normal;overflow-wrap:anywhere}
+.drop{flex-direction:column;background:#f8f7ff;border:1.5px dashed #c2b4f2;gap:3px;color:#5c40c7;white-space:normal;overflow-wrap:anywhere}
 .drop.drag,.drop:hover{background:#ede8ff;border-color:var(--purple)}
 .drop small{font-size:12px}
 .source .tabs{border:none;margin-block:4px}
@@ -146,4 +146,64 @@ dialog form,.metadata{display:grid;gap:15px}
   .card h2{margin-top:12px}.card p{margin-bottom:12px}.card .actions{padding-top:10px;margin-top:14px}
   .paper h1{font-size:24px}.paper>.actions{gap:6px}.paper>.actions button{font-size:13px;padding:7px 10px}
   #editor input,#editor select,#editor textarea{font-size:16px}
+}
+
+/* Package picker, file navigation and preview */
+.pack-tag{color:#6048b3}
+#reader:has(.file-panel){max-width:1100px}
+#editor.with-package{width:min(1160px,96vw)}
+#editor.with-package .edit-grid{grid-template-columns:minmax(0,1fr) minmax(280px,30%)}
+#editor .draft .edit-grid{grid-template-columns:minmax(0,1fr)}
+#editor .drop{display:flex;align-items:center;justify-content:center;padding:12px;min-height:110px;border-radius:13px;text-align:center}
+.drop button{font-size:13px;min-height:34px;color:var(--purple);border-color:#d9d0ff}
+.drop strong{font-weight:500;font-size:13px;overflow-wrap:anywhere;max-width:100%}
+.drop .row{margin-bottom:4px;justify-content:center;flex-wrap:wrap}
+#workspace{flex:1;display:flex;min-width:0;gap:14px}
+.file-main{min-width:0;display:flex;flex-direction:column;flex:1}
+.file-panel{display:grid;grid-template-columns:minmax(165px,24%) minmax(0,1fr);gap:24px;border-top:1px solid var(--line);margin-top:22px;padding-top:22px}
+.file-side{min-width:0}
+.file-side>strong{display:block;font-size:14px;padding:6px 10px 12px}
+.file-tree{padding:7px;min-width:0;max-height:64vh;overflow:auto;background:#f8f8fc;border:1px solid #ededf6;border-radius:12px}
+.file-tree button,.file-tree summary{display:flex;justify-content:flex-start;align-items:center;white-space:normal;text-align:left;border:0;border-radius:7px;font-size:13px;line-height:1.45;padding:6px 7px;min-height:33px;gap:7px;width:100%;overflow-wrap:anywhere;color:#55536a;cursor:pointer}
+.file-tree .icon{width:16px;height:16px}
+.file-tree summary{font-weight:600;list-style:none;color:var(--ink)}
+.file-tree summary::-webkit-details-marker{display:none}
+.file-tree details:not([open])>summary:after{content:"+";margin-left:auto}
+.file-tree details>:not(summary){margin-left:12px;width:calc(100% - 12px)}
+.file-tree button[aria-current]{background:#eae5ff;color:#5f3ac1;font-weight:650}
+.file-tree summary:hover{background:var(--tint)}
+.file-path{color:var(--muted);font:12px/1.6 var(--mono);overflow-wrap:anywhere;padding:7px 0}
+.file-view{padding-block:12px}
+.file-view.raw{margin:10px 0 0;padding:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.file-view img{display:block;max-width:100%;max-height:50vh;object-fit:contain;margin:8px auto}
+.file-view h1:first-child,.file-view h2:first-child{margin-top:4px}
+.file-view .jump{display:inline;white-space:normal;color:var(--purple);padding:0;border:0;background:none;border-radius:0;text-decoration:underline;text-underline-offset:3px;min-height:0;font-size:inherit}
+#workspace .file-tree{width:29%;margin-top:12px;max-height:46vh}
+#workspace .file-path{padding:0 0 8px}
+.file-tree button{transition:none}
+.file-tree details{min-width:105px}
+#editor form[aria-busy=true]{opacity:.66;cursor:wait}
+#workspace .file-view.raw{margin:0;background:#29263e;color:#fafafe}
+#workspace #rendered{border-radius:10px;max-height:42vh}
+#workspace #content{max-height:42vh}
+#workspace .tabs{flex-wrap:wrap}
+.error{overflow-wrap:anywhere}
+@media(max-width:960px){
+  #editor.with-package .edit-grid{grid-template-columns:minmax(0,1fr)}
+  #editor.with-package .metadata{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .file-panel{gap:14px}
+}
+@media(max-width:700px){
+  #editor.with-package .metadata,.file-panel{grid-template-columns:minmax(0,1fr)}
+  #workspace{display:block}
+  #workspace .file-tree,.file-side .file-tree{width:100%;max-height:165px}
+  #workspace .file-main{display:block}
+  #workspace #rendered,#workspace #content{height:235px;max-height:42vh;min-height:145px}
+  .file-view.raw{max-height:55vh}
+  #editor .submit{gap:5px;flex-wrap:wrap}
+  #editor .submit button,.drop button{padding-inline:8px;gap:4px;font-size:13px}
+  .drop .row{gap:5px}
+  #editor .drop{padding:10px 5px}
+  .file-main .tabs{flex-wrap:wrap;gap:4px}
+  .file-main .tabs button{padding:5px 9px}
 }

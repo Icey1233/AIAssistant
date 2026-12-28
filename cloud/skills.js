@@ -2,6 +2,7 @@
 
 const { randomUUID } = require("node:crypto");
 const { existsSync } = require("node:fs");
+const { inspectBundle } = require("./skill-bundle.js");
 const root = "aiassistant/auth-v2/skills/";
 const releases = root + "releases/";
 const initial = "999999999999";
@@ -17,7 +18,7 @@ function loadSeed() {
 }
 
 // Newer releases sort first. A single create-only PutObject publishes the
-// complete new catalog after the immutable Markdown object has been written.
+// complete new catalog after the immutable Markdown or bundle has been written.
 async function latest(client, seed) {
   const page = await client.list({ prefix: releases, "max-keys": 1 });
   const key = page.objects?.[0]?.name;
@@ -42,9 +43,14 @@ function visible(catalog, authorized) {
     const inPublicCategory = open.has(item.category);
     if (!authorized && visibility !== "public" && !(visibility === "inherit" && inPublicCategory)) continue;
     const category = authorized || inPublicCategory ? item.category : "";
-    skills.push({ id, title, summary, version, category, visibility, status, updatedAt, available });
+    const entry = { id, title, summary, version, category, visibility, status, updatedAt, available };
+    if (item.bundleInfo) {
+      const { name, count, size } = item.bundleInfo;
+      entry.bundleInfo = { name, count, size };
+    }
+    skills.push(entry);
   }
-  return { revision: authorized ? catalog.revision : "public", categories, skills };
+  return { bundleVersion: 1, revision: authorized ? catalog.revision : "public", categories, skills };
 }
 
 async function create(client, name, bytes) {
@@ -74,26 +80,42 @@ async function save(client, catalog, { revision, kind, item }) {
   const index = list.findIndex(entry => entry.id === id);
   let next, bytes;
   if (kind === "category") {
-    if (!field(item.name, 40) || !item.name.trim() || !access.includes(visibility)) return result(400);
+    if (item.content !== undefined || item.bundle !== undefined ||
+        !field(item.name, 40) || !item.name.trim() || !access.includes(visibility)) return result(400);
     next = { id, name: item.name.trim(), visibility };
-  } else if (kind === "skill") {
-    const { title, summary = "", version = "", category, status, content } = item;
+  } else if (kind === "skill" || kind === "bundle") {
+    const { title, summary = "", version = "", category, status, content, bundle } = item;
     if (!field(title, 80) || !title.trim() || !field(summary, 240) || !field(version, 30) ||
         ![...access, "inherit"].includes(visibility) || !["maintenance", "unuploaded", "stopped"].includes(status) ||
         !catalog.categories.some(entry => entry.id === category)) return result(400);
     const previous = list[index];
-    const available = content !== undefined || Boolean(previous?.available);
+    // A separate kind keeps older deployments from silently dropping the
+    // package. A legacy editor may change metadata but cannot strip files.
+    if (kind === "bundle" && (content !== undefined || (bundle === undefined && !previous?.bundleInfo))) return result(400);
+    if (kind === "skill" && bundle !== undefined) return result(400);
+    if (content !== undefined && previous?.bundleInfo && item.replaceBundle !== true) {
+      return result(400, { error: "replace_bundle_required" });
+    }
+    const available = content !== undefined || bundle !== undefined || Boolean(previous?.available);
     if ((status === "maintenance" && !available) || (status === "unuploaded" && available)) return result(400);
     const updatedAt = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
     next = { id, title: title.trim(), summary: summary.trim(), version: version.trim(), category, visibility, status, updatedAt, available };
-    if (content !== undefined) {
+    if (bundle !== undefined) {
+      const checked = inspectBundle(bundle);
+      if (!checked.info) return result(checked.statusCode, { error: "invalid_bundle" });
+      bytes = Buffer.from(JSON.stringify(bundle));
+      next.bundleInfo = checked.info;
+      next.body = randomUUID();
+    } else if (content !== undefined) {
       if (typeof content !== "string" || !content.trim() || content.includes("\0")) return result(400);
       bytes = Buffer.from(content, "utf8");
       if (bytes.length > maxBytes) return result(413);
       if (bytes.toString("utf8") !== content) return result(400);
       next.body = randomUUID();
-    } else if (previous?.body) next.body = previous.body;
-    else if (previous?.content) next.content = previous.content;
+    } else if (previous?.body) {
+      next.body = previous.body;
+      if (previous.bundleInfo) next.bundleInfo = previous.bundleInfo;
+    } else if (previous?.content) next.content = previous.content;
   } else return result(400);
 
   if (index < 0) list.unshift(next);
@@ -122,6 +144,13 @@ async function skillsAction(client, input, authorized, seed) {
   if (action !== "skills-read" || !listing.skills.some(item => item.id === id && item.available)) return result(404);
   const item = catalog.skills.find(entry => entry.id === id);
   const content = item.body ? (await client.get(root + "bodies/" + item.body)).content.toString("utf8") : item.content;
+  if (item.bundleInfo) {
+    const bundle = JSON.parse(content);
+    const { info } = inspectBundle(bundle);
+    if (!info || info.name !== item.bundleInfo.name || info.count !== item.bundleInfo.count ||
+        info.size !== item.bundleInfo.size) throw new Error("invalid_stored_bundle");
+    return result(200, { bundle });
+  }
   if (!content || Buffer.byteLength(content) > maxBytes) throw new Error("invalid_content");
   return result(200, { content });
 }

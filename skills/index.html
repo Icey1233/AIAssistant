@@ -5,13 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://aiassistant-sts-velksvyxre.cn-beijing.fcapp.run; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://aiassistant-sts-velksvyxre.cn-beijing.fcapp.run; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Skill 库 · 猫死机</title>
-  <link rel="stylesheet" href="skills.css?v=studio1">
+  <link rel="stylesheet" href="skills.css?v=packages1">
   <script defer src="vendor/markdown-it.min.js"></script>
-  <script defer src="skills-auth.js?v=studio1"></script>
-  <script defer src="skills.js?v=studio1"></script>
-  <script defer src="editor.js?v=studio1"></script>
+  <script defer src="skills-auth.js?v=packages1"></script>
+  <script defer src="vendor/zip-native.min.js?v=packages1"></script>
+  <script defer src="bundle.js?v=packages1"></script>
+  <script defer src="skills.js?v=packages1"></script>
+  <script defer src="file-view.js?v=packages1"></script>
+  <script defer src="editor.js?v=packages1"></script>
 </head>
 <body>
   <header class="site"><div class="wrap row">
@@ -44,17 +47,30 @@
     <p id="hint">使用小助手共享密码。仅在当前标签页登录 Skill 库。</p>
     <label>密码<input id="password" type="password" required minlength="10" maxlength="256" autocomplete="current-password" autofocus></label>
     <p role="alert" class="error"></p><button class="primary" type="submit">登录并继续</button>
+    <button class="quiet" id="try-local" type="button" hidden>仅在本机预览文件</button>
   </form></dialog>
   <dialog id="editor" aria-labelledby="editor-title"><form>
     <div class="row"><h2 id="editor-title">上传 Skill</h2><button type="button" data-close aria-label="关闭"><i data-icon="close"></i></button></div>
-    <p class="audience" id="draft" hidden>文件只在此页处理。发布服务连接后，重新选择文件即可发布。关闭前请下载草稿。</p>
+    <p class="audience" id="draft" hidden>仅在本机处理文件。关闭前请下载草稿，登录后可重新导入。</p>
     <div class="edit-grid">
       <div class="source">
-        <button class="drop" type="button" id="drop"><i data-icon="upload"></i><strong>拖入 SKILL.md 或点此选择</strong><small>UTF-8 Markdown · 最大 1 MiB</small></button>
-        <input hidden type="file" accept=".md,.markdown" id="file">
-        <div class="row tabs"><button type="button" id="write" aria-pressed="true">正文</button><button type="button" id="preview" aria-pressed="false">预览</button><small class="push" id="size"></small></div>
-        <textarea id="content" aria-label="Markdown 正文" spellcheck="false" placeholder="也可以在这里粘贴 Markdown。会自动识别 name 和 description。"></textarea>
-        <article class="markdown" hidden id="rendered"></article>
+        <div class="drop" id="drop">
+          <div class="row"><button type="button" id="pick"><i data-icon="upload"></i>选择 MD / ZIP</button>
+            <button type="button" id="pick-folder"><i data-icon="folder"></i>选择文件夹</button></div>
+          <strong>也可将文件或整个 Skill 文件夹拖到这里</strong>
+          <small>单文件 ≤ 1 MiB · 包内 ≤ 3 MiB，根目录需有 SKILL.md</small>
+        </div>
+        <input hidden type="file" accept=".md,.markdown,.zip" id="file">
+        <input hidden type="file" webkitdirectory multiple id="folder-input">
+        <div id="workspace">
+          <nav hidden class="file-tree" aria-label="包内文件"></nav>
+          <div class="file-main">
+            <div class="row tabs"><button type="button" id="write" aria-pressed="true">正文</button><button type="button" id="preview" aria-pressed="false">预览</button><small class="push" id="size"></small></div>
+            <div class="file-path" id="current-path" hidden></div>
+            <textarea id="content" aria-label="Markdown 正文" spellcheck="false" placeholder="也可以在这里粘贴 Markdown。会自动识别 name 和 description。"></textarea>
+            <article class="markdown" hidden id="rendered"></article>
+          </div>
+        </div>
       </div>
       <div class="metadata">
         <label>名称<input required maxlength="80" name="title" placeholder="例如 Unity 日志分析"></label>
@@ -67,7 +83,7 @@
       </div>
     </div>
     <p role="alert" class="error"></p>
-    <div class="row submit"><button class="push" type="button" data-close>取消</button><button class="primary" type="submit">发布 Skill</button></div>
+    <div class="row submit"><button type="button" id="export-package" hidden><i data-icon="download"></i>导出 ZIP</button><button class="push" type="button" data-close>取消</button><button class="primary" type="submit">发布 Skill</button></div>
   </form></dialog>
   <dialog id="folder" aria-labelledby="folder-title"><form>
     <div class="row"><h2 id="folder-title">管理分类</h2><button type="button" data-close aria-label="关闭"><i data-icon="close"></i></button></div>

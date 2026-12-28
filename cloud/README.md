@@ -21,10 +21,12 @@
 
 ## Skill 发布
 
-先在北京更新 `aiassistant-sts`，再发布静态页面。运行 `node --test migration.test.cjs skills.test.cjs` 可用模拟 OSS 测试权限和并发写入。运行 `python3 package_fc.py` 生成包含 `skills.js`、公开示例 `seed.json` 和原登录依赖的 ZIP。沿用现有初始化文件、函数角色和触发器，无需改动香港邮件函数。部署后用页面发起匿名 `skills-list` 应得到 200 和公开目录，未登录的 `skills-save` 应得到 401。日常新增和更新直接通过 Skill 网页完成。
+网页可以先发布。旧服务仍支持单文件，网页发现目录缺少 `bundleVersion` 时只允许在本地预览、编辑和下载完整包。更新北京 `aiassistant-sts` 后刷新网页即可发布完整包。运行 `node --test migration.test.cjs skills.test.cjs` 可用模拟 OSS 测试权限和并发写入。运行 `python3 package_fc.py` 生成包含 `skills.js`、`skill-bundle.js`、公开示例 `seed.json` 和原登录依赖的 ZIP。沿用现有初始化文件、函数角色和触发器，无需改动香港邮件函数。部署后用页面发起匿名 `skills-list` 应得到 200、`bundleVersion: 1` 和公开目录，未登录的 `skills-save` 应得到 401。日常新增和更新直接通过 Skill 网页完成。
 
-- `skills-list` 按当前权限返回分类和卡片，`skills-read` 按 ID 重新检查权限并返回 Markdown。访客不可枚举私密标题或分类，私密分类中的显式公开条目隐藏分类归属。不存在、正文缺失和无权读取均返回 404。
-- `skills-save` 仅接受匹配当前登录版本的有效会话。每次提交带上刚读到的 `revision`，冲突返回 409。正文按 UTF-8 计算，最多 1 MiB。省略正文时保留原文。停止维护的已有版本可以继续下载。
+- `skills-list` 按当前权限返回分类和卡片。包条目只附带 `bundleInfo` 中的根目录名、文件数和原始总字节数。文件路径和内容不随目录返回。`skills-read` 按 ID 重新检查权限，单文件返回 `{content}`，完整包返回 `{bundle}`。访客不可枚举私密标题或分类，私密分类中的显式公开条目隐藏分类归属。不存在、正文缺失和无权读取均返回 404。
+- `skills-save` 仅接受匹配当前登录版本的有效会话。每次提交带上刚读到的 `revision`，冲突返回 409。单文件沿用 `kind: "skill"` 和 `item.content`，UTF-8 正文最多 1 MiB。完整包用 `kind: "bundle"` 和 `item.bundle`，与 `content` 互斥。两者都省略时保留原文件，停止维护的已有版本可以继续下载。将完整包改回单文件须明确提交 `item.replaceBundle: true`。
+- `bundle` 包含根目录名 `name` 和 `files` 数组。每个文件包含相对路径 `path`、标准 Base64 编码的 `data` 和可选布尔值 `executable`。一个包最多 256 个普通文件，解码后共计最多 3 MiB。根目录必须含非空 UTF-8 文本 `SKILL.md`，最多 1 MiB。包名最多 100 个字符，相对路径最多 240 个字符、16 层。路径使用 NFC 和正斜线，拒绝绝对路径、回退、重名及文件与目录冲突。云函数只校验和存储文件，不执行脚本或解压 ZIP。
+- 一个完整包保存为单个私有对象，发布时目录与所有文件一同切换。公开会让访客获得包中全部文件，请先核对附件。请求体预留 Base64 和路径开销，保存接口接受最多 4.5 MiB JSON，触发器再封装 Base64 后最多 6 MiB。其他接口沿用原请求长度上限。
 - 在 Skill 页单独登录时，`start`、`login`、`verify` 带 `scope: "skills"`。这类会话可读写 Skill，无法申请工具存储凭证、访问邮箱、设置首次密码或发起账号迁移。工具已有登录可直接读写 Skill。共享密码仍是工具本身的密码，切勿作为分享口令提供给访客。
 - 数据位于服务端私有前缀 `aiassistant/auth-v2/skills/`，浏览器无该前缀的 OSS 凭证。每次保存先写新正文，再以禁止覆盖方式创建下一版目录。并发保存仅一份目录生效，旧版本和未引用的正文仍留在私有存储，读取接口只使用最新目录。不要给此目录设置会删除在用对象的生命周期规则。
 - 与首个账户初始化相同，存储桶需要从未开启过版本控制。阿里云 [PutObject 说明](https://help.aliyun.com/zh/oss/developer-reference/putobject/) 指出启用或暂停版本控制都会使禁止覆盖请求头失效。服务检测到版本响应头会中止发布。

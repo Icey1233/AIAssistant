@@ -32,7 +32,7 @@ window.SkillAuth = (() => {
       403: "无访问权限，请确认已设置共享密码。",
       404: "该 Skill 不存在或需要登录后查看。",
       409: action === "skills-save" ? "目录已更新，请刷新后重新编辑。" : "登录版本已变更，请重新登录。",
-      413: "文件过大，单个 Markdown 文件不能超过 1 MiB。",
+      413: "文件过大。单个 Markdown 最大 1 MiB，完整包解压后最大 3 MiB。",
       429: "尝试次数过多，请稍后再试。",
     };
     throw fail(response.status, messages[response.status] || "Skill 服务暂时不可用，请稍后重试。");

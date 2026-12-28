@@ -139,3 +139,105 @@ test("Skill-scoped v3 login cannot initialize tools, obtain STS or validate agai
   await request("logout", auth);
   await request("verify", { ...auth, scope }, 401);
 });
+
+const file = (path, data = "") => ({ path, data: Buffer.from(data).toString("base64") });
+const entry = file("SKILL.md", "# 示例\n");
+const bundle = { name: "example", files: [entry, file("assets/示例.dat", [0, 255, 1]),
+  { ...file("scripts/check.sh", "exit 0\n"), executable: true }, file("references/empty.txt")] };
+const packaged = { ...item, id: "example", content: undefined, bundle };
+const info = { name: bundle.name, count: bundle.files.length,
+  size: bundle.files.reduce((sum, f) => sum + Buffer.from(f.data, "base64").length, 0) };
+
+test("bundles follow the same ACLs, preserve binary data, and list only package metadata", async () => {
+  const { request, save, auth, db } = fixture();
+  const start = await request("skills-list", auth);
+  assert.equal(start.bundleVersion, 1);
+  await request("skills-save", { revision: start.revision, kind: "bundle", item: packaged }, 401);
+  const hidden = await save(start.revision, "category", privateCategory);
+  const saved = await save(hidden.revision, "bundle", { ...packaged, category: "unity", bundleInfo: { name: "fake" } });
+  assert.equal(saved.bundleVersion, 1);
+  assert.deepEqual(saved.skills[0].bundleInfo, info);
+  assert.doesNotMatch(JSON.stringify(saved), /SKILL\.md|check\.sh|executable|示例\.dat/);
+  assert.equal([...db.keys()].filter(k => k.includes("/skills/bodies/")).length, 1);
+  const id = packaged.id;
+  assert.doesNotMatch(JSON.stringify(await request("skills-list")), /example|unity/);
+  await request("skills-read", { id }, 404);
+  assert.deepEqual(await request("skills-read", { id, ...auth }), { bundle });
+  const published = await save(saved.revision, "skill", { ...saved.skills[0], visibility: "public", status: "stopped" });
+  const guest = await request("skills-list");
+  assert.equal(guest.bundleVersion, 1);
+  assert.equal(guest.skills[0].category, "");
+  assert.deepEqual(guest.skills[0].bundleInfo, info);
+  assert.doesNotMatch(JSON.stringify(guest), /unity|SKILL\.md|check\.sh|executable|示例\.dat/);
+  assert.deepEqual(await request("skills-read", { id }), { bundle });
+  const withdrawn = await save(published.revision, "bundle", { ...published.skills[0], visibility: "private" });
+  await request("skills-read", { id }, 404);
+  assert.deepEqual(await request("skills-read", { id, ...auth }), { bundle });
+  await request("logout", auth);
+  await request("skills-read", { id, ...auth }, 401);
+  await save(withdrawn.revision, "bundle", packaged, 401);
+});
+
+test("replace a whole package atomically, retain metadata edits and require explicit downgrade to Markdown", async () => {
+  const { request, save, auth } = fixture();
+  const { revision } = await request("skills-list", auth);
+  const id = item.id;
+  await save(revision, "skill", { ...item, bundle }, 400);
+  await save(revision, "bundle", { ...item, bundle }, 400);
+  await save(revision, "skill", packaged, 400);
+  const first = await save(revision, "bundle", { ...packaged, id });
+  const candidates = ["old", "new"].map(name => ({ name, files: [entry, file("assets/" + name, name)] }));
+  const statuses = await Promise.all(candidates.map(update =>
+    save(first.revision, "bundle", { ...packaged, id, bundle: update }, null)));
+  assert.deepEqual([...statuses].sort(), [200, 409]);
+  const winner = candidates[statuses.indexOf(200)];
+  assert.deepEqual(await request("skills-read", { id }), { bundle: winner });
+  const latest = await request("skills-list", auth);
+  const legacy = { ...item, replaceBundle: "true" };
+  await save(latest.revision, "skill", legacy, 400);
+  await save(latest.revision, "skill", item, 400);
+  await save(latest.revision, "skill", { ...item, content: undefined, status: "unuploaded" }, 400);
+  assert.deepEqual(await request("skills-read", { id }), { bundle: winner });
+  const plain = await save(latest.revision, "skill", { ...item, replaceBundle: true });
+  assert.ok(!plain.skills[0].bundleInfo);
+  assert.deepEqual(await request("skills-read", { id }), { content: item.content });
+});
+
+test("malformed packages never write a body or change the catalog", async () => {
+  const { request, save, auth, db } = fixture();
+  const { revision } = await request("skills-list", auth);
+  const invalid = [
+    null, {}, { ...bundle, extra: "unexpected" },
+    ...["", "..", "a/b", "x".repeat(101), "nul.txt", "é".normalize("NFD")].map(name => ({ ...bundle, name })),
+    ...[[], [file("skill.md", "x")], [file("SKILL.md", "\n")], [file("SKILL.md", "x\0")],
+      [file("SKILL.md", [255])], [entry, entry], [entry, file("skill.md")], [entry, null],
+      [entry, { ...file("f"), executable: 1 }], [entry, { ...file("f"), symlink: "out" }],
+      [entry, file("scripts"), file("scripts/a")], [entry, file("scripts/a"), file("Scripts")],
+      [entry, file("Scripts/a"), file("scripts/b")],
+      ...["../x", "x/..", "./x", "/x", "scripts//x", "C:/x", "a\\b", "\0", "a./b", "b ", "aux",
+        "__MACOSX/a", ".DS_Store", "a/".repeat(16) + "x", "x".repeat(241), "界".repeat(86), "\ud800"]
+        .map(name => [entry, file(name)]),
+      ...["YQ", "YQ==\n", "YQ===", "YR==", "____", 42].map(data => [entry, { path: "x", data }]),
+    ].map(files => ({ name: "a", files })),
+  ];
+  const before = [...db.keys()];
+  for (const value of invalid) await save(revision, "bundle", { ...packaged, bundle: value }, 400);
+  assert.deepEqual([...db.keys()], before);
+});
+
+test("bundle byte, entry, file-count and request limits include the exact supported boundaries", async () => {
+  const { request, save, auth } = fixture();
+  const { revision } = await request("skills-list", auth);
+  const MiB = 1024 * 1024;
+  const send = (files, status) => save(revision, "bundle", { ...packaged, bundle: { name: "a", files } }, status);
+  const extras = Array.from({ length: 254 }, (_, i) => file("empty/" + i));
+  await request("skills-list", { ...auth, padding: "a".repeat(2049) }, 400);
+  await send([entry, file("a"), file("b"), ...extras], 413);
+  await send([file("SKILL.md", "x".repeat(MiB + 1))], 413);
+  const parts = [file("SKILL.md", "x".repeat(MiB)), file("data.bin", Buffer.alloc(2 * MiB, 0xff))];
+  await send([...parts, file("overflow", "x")], 413);
+  const saved = await send([...parts, ...extras], 200);
+  assert.deepEqual(saved.skills[0].bundleInfo, { name: "a", size: 3 * MiB, count: 256 });
+  const readBack = await request("skills-read", { id: packaged.id });
+  assert.equal(readBack.bundle.files[1].data, parts[1].data);
+});

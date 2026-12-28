@@ -94,7 +94,7 @@ const server = http.createServer(async (req, res) => {
       const chunks = [];
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > 4 * 1024 * 1024) return end(413);
+        if (size > 4.5 * 1024 * 1024) return end(413);
         chunks.push(chunk);
       }
       const body = Buffer.concat(chunks).toString("utf8");

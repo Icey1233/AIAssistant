@@ -195,7 +195,10 @@ exports.handler = async function (event, context) {
     if ((headers.origin || headers.Origin) !== origin) return reply(403);
     if (http.method === "OPTIONS") return reply(204);
     if (http.method !== "POST" || typeof request.body !== "string") return reply(400);
-    if (request.body.length > 3 * 1024 * 1024) return reply(413);
+    // Maximum 3 MiB raw bundle + Base64 + UTF-8 paths and metadata. The
+    // HTTP trigger may additionally Base64-encode the whole request body.
+    const requestLimit = (request.isBase64Encoded ? 6 : 4.5) * 1024 * 1024;
+    if (Buffer.byteLength(request.body) > requestLimit) return reply(413);
     input = JSON.parse(request.isBase64Encoded ? Buffer.from(request.body, "base64").toString() : request.body);
     if (input?.action !== "skills-save" && request.body.length > 2048) return reply(400);
     if (!["start", "login", "approve", "storage", ...skillActions, "verify", "logout", "stage", "activate"].includes(input?.action)) return reply(400);

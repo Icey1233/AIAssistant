@@ -70,8 +70,8 @@ const category = id => library.categories.find(c => c.id === id);
 const effective = item => item.visibility === "inherit" ? category(item.category)?.visibility : item.visibility;
 const catPath = id => id ? pathFor(id,"category") : "./";
 const urlFor = id => new URL(pathFor(id),location.href).href;
-const read = async id => fallback ? library.skills.find(s => s.id === id).content :
-  (await auth.request("skills-read",{id})).content;
+const read = async id => fallback ? {content: library.skills.find(s => s.id === id).content} :
+  auth.request("skills-read",{id});
 
 async function copy(value, message) {
   try { await navigator.clipboard.writeText(value); toast(message); }
@@ -85,14 +85,25 @@ function share(item) {
   return button("复制链接", () => copy(urlFor(item.id),effective(item)==="private" ? "链接已复制，查看时仍需登录" : "已复制 Skill 链接"),"link");
 }
 function download(item, cls) {
-  return button("下载",async () => saveMarkdown(await read(item.id),item.id+".md"),"download",cls);
+  return button(item.bundleInfo?"下载 ZIP":"下载",async () => {
+    const run=routeID;
+    const {content,bundle}=await read(item.id);
+    if (bundle) {
+      const zip=await SkillBundle.toZip(bundle);
+      if (run===routeID) saveFile(zip,bundle.name+".zip");
+    } else if (typeof content==="string") saveMarkdown(content,item.id+".md");
+    else throw Error("下载失败，请刷新后重试。");
+  },"download",cls);
+}
+function saveFile(blob,name) {
+  const a=el("a");
+  a.href=URL.createObjectURL(blob);
+  a.download=name;
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 }
 function saveMarkdown(body,name) {
-    const a = el("a");
-    a.href = URL.createObjectURL(new Blob([body],{type:"text/markdown;charset=utf-8"}));
-    a.download = name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href),5000);
+  saveFile(new Blob([body],{type:"text/markdown;charset=utf-8"}),name);
 }
 const md = window.markdownit({html:false,linkify:false,breaks:false}).disable(["image","autolink"]);
 md.validateLink = href => {
@@ -113,6 +124,7 @@ function markdown(node, source, title) {
 function meta(item) {
   const m = el("div","row meta");
   m.append(el("span","category",category(item.category)?.name || "独立分享"));
+  if (item.bundleInfo) m.append(el("span","pack-tag",item.bundleInfo.count+" 个文件 · "+filesUI.size(item.bundleInfo.size)));
   if (item.version) m.append(el("span","",item.version.replace(/^(?!v)/i,"v")));
   if (item.updatedAt) m.append(el("time","",item.updatedAt));
   return m;
@@ -193,8 +205,16 @@ async function reader(id,run) {
   }
   view.textContent="正在加载正文…";
   try {
-    const content = await read(id);
+    const {content,bundle} = await read(id);
     if (run!==routeID) return;
+    if (bundle) {
+      SkillBundle.validate(bundle);
+      filesUI.readerPanel(paper,bundle);
+      controls.prepend(download({...item,bundleInfo:true},"primary"));
+      bar.remove();
+      view.remove();
+      return;
+    }
     function mode(raw) {
       preview.setAttribute("aria-pressed",!raw);
       source.setAttribute("aria-pressed",raw);
@@ -286,6 +306,8 @@ function login(then) {
   const input=$("#password"), submit=form.querySelector("[type=submit]");
   form.querySelector(".error").textContent="";
   input.value="";
+  $("#try-local").hidden=!then;
+  $("#try-local").onclick=()=>{ dlg.close(); openEditor(null,true); };
   form.onsubmit=async event=>{
     event.preventDefault();
     if (submit.disabled) return;
