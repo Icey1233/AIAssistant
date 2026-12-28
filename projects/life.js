@@ -18,6 +18,7 @@ const lifeNavigation = [
 
 function lifeMenu() {
   const menu = el("nav", "life-menu");
+  menu.append(skillLink());
   for (const [title, ...links] of lifeNavigation) {
     menu.append(el("h3", "", title));
     for (const [key, glyph, label] of links) {

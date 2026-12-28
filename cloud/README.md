@@ -1,6 +1,6 @@
 # 小助手登录与同步
 
-手机和电脑从 `https://icey1233.github.io/AIAssistant/projects/` 打开助手，使用同一个密码登录，每次登录有效 7 天。网页从密码分别派生登录凭据和数据加密密钥。北京函数为登录会话签发短期 OSS 凭证，只能列举、读取和写入私有桶 `super-auto` 的 `aiassistant/v2/` 目录。服务端登录记录单独存放在 `aiassistant/auth-v2/`。旧版加密资料保留在 `aiassistant/v1/`。
+手机和电脑从 `https://icey1233.github.io/AIAssistant/projects/` 打开助手，使用同一个密码登录，每次登录有效 7 天。网页从密码分别派生登录凭据和数据加密密钥。北京函数为登录会话签发短期 OSS 凭证，只能列举、读取和写入私有桶 `super-auto` 的对应数据目录，旧账户使用 `aiassistant/v2/`，迁移后使用 `aiassistant/v3/<salt>/`。服务端登录记录单独存放在 `aiassistant/auth-v2/`。旧版加密资料保留在 `aiassistant/v1/`。
 
 ## RAM
 
@@ -19,6 +19,13 @@
 4. 设定 Bucket 跨域规则。来源为 `https://icey1233.github.io`，允许 GET、PUT、HEAD，允许请求头 `authorization`、`content-type`、`x-oss-*`，暴露响应头 `ETag` 和 `x-oss-request-id`。
 5. 仅首次初始化时，管理员从本机向北京函数提交 `approve` 请求，`device` 为目标浏览器显示的设备标识，`setup` 取自本机初始化文件。24 小时内在该浏览器设置密码。设置完成后初始化入口自动关闭。其他设备直接使用同一密码登录。
 
-## Skill 私密正文
+## Skill 发布
 
-Skill 管理界面通过 `skill-storage` action 获取只允许访问 `aiassistant/v2/skills/` 的短时 STS 凭证，正文直接上传到该目录。公开 Skill 页面使用 `skill` action，函数先确认当前七天会话，再由服务端读取对象并返回最多 1 MiB 内容。更新 `cloud/index.js` 后需要重新部署 `aiassistant-sts` 函数，静态页面更新不会自动更新云函数。
+先在北京更新 `aiassistant-sts`，再发布静态页面。运行 `node --test migration.test.cjs skills.test.cjs` 可用模拟 OSS 测试权限和并发写入。运行 `python3 package_fc.py` 生成包含 `skills.js`、公开示例 `seed.json` 和原登录依赖的 ZIP。沿用现有初始化文件、函数角色和触发器，无需改动香港邮件函数。部署后用页面发起匿名 `skills-list` 应得到 200 和公开目录，未登录的 `skills-save` 应得到 401。日常新增和更新直接通过 Skill 网页完成。
+
+- `skills-list` 按当前权限返回分类和卡片，`skills-read` 按 ID 重新检查权限并返回 Markdown。访客不可枚举私密标题或分类，私密分类中的显式公开条目隐藏分类归属。不存在、正文缺失和无权读取均返回 404。
+- `skills-save` 仅接受匹配当前登录版本的有效会话。每次提交带上刚读到的 `revision`，冲突返回 409。正文按 UTF-8 计算，最多 1 MiB。省略正文时保留原文。停止维护的已有版本可以继续下载。
+- 在 Skill 页单独登录时，`start`、`login`、`verify` 带 `scope: "skills"`。这类会话可读写 Skill，无法申请工具存储凭证、访问邮箱、设置首次密码或发起账号迁移。工具已有登录可直接读写 Skill。共享密码仍是工具本身的密码，切勿作为分享口令提供给访客。
+- 数据位于服务端私有前缀 `aiassistant/auth-v2/skills/`，浏览器无该前缀的 OSS 凭证。每次保存先写新正文，再以禁止覆盖方式创建下一版目录。并发保存仅一份目录生效，旧版本和未引用的正文仍留在私有存储，读取接口只使用最新目录。不要给此目录设置会删除在用对象的生命周期规则。
+- 与首个账户初始化相同，存储桶需要从未开启过版本控制。阿里云 [PutObject 说明](https://help.aliyun.com/zh/oss/developer-reference/putobject/) 指出启用或暂停版本控制都会使禁止覆盖请求头失效。服务检测到版本响应头会中止发布。
+- 首次保存前使用仓库已公开的示例。首次保存后以 OSS 目录为准。不要向 `seed.json` 或 Pages 仓库添加私有资料。已分享的静态示例、旧版公开文件、Git 历史和访客保存的副本无法通过改权限收回。

@@ -7,6 +7,13 @@ const { join } = require("node:path");
 const OSS = require("ali-oss");
 const RPCClient = require("@alicloud/pop-core");
 const policy = require("./storage-policy.json");
+const { skillsAction } = require("./skills.js");
+const skillActions = ["skills-list", "skills-read", "skills-save"];
+
+async function skillReply(client, input, authorized) {
+  const { statusCode, data } = await skillsAction(client, input, authorized);
+  return reply(statusCode, data);
+}
 
 const origin = "https://icey1233.github.io";
 const setupHash = readFileSync(join(__dirname, "setup.sha256"));
@@ -59,19 +66,6 @@ async function authStorage(context) {
   return client;
 }
 
-let skillStorage;
-async function privateSkillStorage(context, seconds = 900) {
-  if (skillStorage?.expires > Date.now() + 60000) return skillStorage.client;
-  const auth = await assume(context, dataRoot + "skills/", seconds);
-  const client = new OSS({
-    region: "oss-cn-beijing", bucket: "super-auto", secure: true, authorizationV4: true,
-    accessKeyId: auth.AccessKeyId, accessKeySecret: auth.AccessKeySecret, stsToken: auth.SecurityToken,
-    timeout: 6000,
-  });
-  skillStorage = { client, expires: Date.parse(auth.Expiration) };
-  return client;
-}
-
 async function read(client, name) {
   try {
     const result = await client.get(privateRoot + name);
@@ -87,11 +81,11 @@ async function store(client, name, value, create = false) {
   await client.put(privateRoot + name, Buffer.from(JSON.stringify(value)), { headers });
 }
 
-async function issue(client, generation) {
+async function issue(client, generation, scope) {
   const token = random();
   const until = Date.now() + week;
-  await store(client, "sessions/" + digest(token), { until, generation }, true);
-  return reply(200, { token, until, generation });
+  await store(client, "sessions/" + digest(token), { until, generation, scope }, true);
+  return reply(200, { token, until, generation, scope });
 }
 
 // One migration from the original account. The original owner and data
@@ -120,12 +114,20 @@ async function migrate(client, context, input, session) {
 }
 
 async function sessionAction(client, context, input, migrated) {
-  if (!tokenPattern.test(input.token)) return reply(401);
+  if (typeof input.token !== "string" || !tokenPattern.test(input.token)) return reply(401);
   const name = "sessions/" + digest(input.token);
   const session = await read(client, name);
   const remaining = session?.until - Date.now();
   const generation = migrated ? 3 : 2;
   if (!(remaining > 0) || (session.generation ?? 2) !== generation) return reply(401);
+  if (skillActions.includes(input.action)) {
+    if (input.generation !== generation) return reply(401);
+    return skillReply(client, input, true);
+  }
+  // The mail function and tool login verify unscoped tokens. A Skill-only
+  // session must never grant access to those services, migration or STS.
+  if (session.scope === "skills" && input.action !== "logout" &&
+      !(input.action === "verify" && input.scope === "skills")) return reply(401);
   if (input.action === "stage" || input.action === "activate") {
     if (migrated) return reply(409);
     return migrate(client, context, input, session);
@@ -140,29 +142,7 @@ async function sessionAction(client, context, input, migrated) {
     if (migrated && input.generation !== generation) return reply(409);
     return reply(200, await assume(context, migrated ? migratedRoot(migrated.salt) : dataRoot, seconds));
   }
-  if (input.action === "skill") {
-    if (typeof input.id !== "string" || !/^[a-z0-9][a-z0-9_-]{1,80}$/.test(input.id)) return reply(400);
-    if (input.generation !== undefined && input.generation !== generation) return reply(409);
-    const skillClient = await privateSkillStorage(context, Math.min(3600, Math.max(900, Math.floor(remaining / 1000))));
-    try {
-      const result = await skillClient.get(dataRoot + "skills/" + input.id);
-      const content = Buffer.isBuffer(result.content) ? result.content : Buffer.from(result.content);
-      if (content.byteLength > 1024 * 1024) return reply(413, { error: "skill_too_large" });
-      if (input.format === "download") {
-        return reply(200, { name: input.id + ".md", type: "text/markdown; charset=utf-8", data: content.toString("base64") });
-      }
-      return reply(200, { type: result.res?.headers?.["content-type"] || "text/markdown; charset=utf-8", content: content.toString("utf8") });
-    } catch (error) {
-      if (error.code === "NoSuchKey") return reply(404, { error: "skill_missing" });
-      throw error;
-    }
-  }
-  if (input.action === "skill-storage") {
-    if (input.generation !== undefined && input.generation !== generation) return reply(409);
-    const seconds = Math.min(3600, Math.max(900, Math.floor(remaining / 1000)));
-    return reply(200, { ...(await assume(context, dataRoot + "skills/", seconds)), prefix: dataRoot + "skills/" });
-  }
-  return reply(200, { until: session.until, generation });
+  return reply(200, { until: session.until, generation, scope: session.scope });
 }
 
 function passwordVerifier(proof, salt) {
@@ -171,6 +151,8 @@ function passwordVerifier(proof, salt) {
 
 async function authenticate(client, input, ip, migrated) {
   const owner = migrated || await read(client, "owner");
+  if (input.scope !== undefined && input.scope !== "skills") return reply(400);
+  if (input.scope === "skills" && (!owner || input.action === "approve")) return reply(403);
   if (input.action === "approve") {
     if (owner) return reply(409);
     if (!hashPattern.test(input.device) || !tokenPattern.test(input.setup) ||
@@ -201,7 +183,7 @@ async function authenticate(client, input, ip, migrated) {
     return reply(401);
   }
   if (recent) await store(client, source, { count: 0, until: 0 });
-  return issue(client, migrated ? 3 : 2);
+  return issue(client, migrated ? 3 : 2, input.scope);
 }
 
 exports.handler = async function (event, context) {
@@ -212,16 +194,19 @@ exports.handler = async function (event, context) {
     const headers = request.headers || {};
     if ((headers.origin || headers.Origin) !== origin) return reply(403);
     if (http.method === "OPTIONS") return reply(204);
-    if (http.method !== "POST" || typeof request.body !== "string" || request.body.length > 2048) return reply(400);
+    if (http.method !== "POST" || typeof request.body !== "string") return reply(400);
+    if (request.body.length > 3 * 1024 * 1024) return reply(413);
     input = JSON.parse(request.isBase64Encoded ? Buffer.from(request.body, "base64").toString() : request.body);
-    if (!["start", "login", "approve", "storage", "skill", "skill-storage", "verify", "logout", "stage", "activate"].includes(input?.action)) return reply(400);
+    if (input?.action !== "skills-save" && request.body.length > 2048) return reply(400);
+    if (!["start", "login", "approve", "storage", ...skillActions, "verify", "logout", "stage", "activate"].includes(input?.action)) return reply(400);
   } catch {
     return reply(400);
   }
   try {
     const client = await authStorage(context);
+    if (skillActions.includes(input.action) && input.token === undefined) return await skillReply(client, input, false);
     const migrated = await read(client, "owner-v3");
-    if (["storage", "skill", "skill-storage", "verify", "logout", "stage", "activate"].includes(input.action)) {
+    if (["storage", ...skillActions, "verify", "logout", "stage", "activate"].includes(input.action)) {
       return await sessionAction(client, context, input, migrated);
     }
     return await authenticate(client, input, http.sourceIp || "unknown", migrated);

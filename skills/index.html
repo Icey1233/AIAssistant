@@ -2,50 +2,82 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
-  <title>Skill Library · 猫死机</title>
-  <link rel="stylesheet" href="./skills.css?v=1">
-  <script src="./skills-auth.js?v=1" defer></script>
-  <script src="./skills.js?v=1" defer></script>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://aiassistant-sts-velksvyxre.cn-beijing.fcapp.run; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Skill 库 · 猫死机</title>
+  <link rel="stylesheet" href="skills.css?v=studio1">
+  <script defer src="vendor/markdown-it.min.js"></script>
+  <script defer src="skills-auth.js?v=studio1"></script>
+  <script defer src="skills.js?v=studio1"></script>
+  <script defer src="editor.js?v=studio1"></script>
 </head>
 <body>
-  <main class="page-shell">
-    <header class="hero">
-      <div>
-        <p class="eyebrow">CAT CRASH · SKILL LIBRARY</p>
-        <h1>Skill 目录</h1>
-        <p class="lede">按主题查找可复用的工作方法、项目流程和操作清单。</p>
+  <header class="site"><div class="wrap row">
+    <a href="./" class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#29263e"/><path fill="#fff" d="M8 22 9 9l8 5q3-1 6 0l8-5 1 13c1 13-25 13-24 0Z"/><path stroke="#29263e" stroke-width="2.6" stroke-linecap="round" d="M15 21v3m10-3v3"/><path fill="#ffab58" d="m20 4 1.4 3.6L25 9l-3.6 1.4L20 14l-1.4-3.6L15 9l3.6-1.4Z"/></svg>猫死机</a>
+    <span class="divider">/</span><a class="shelf" href="./">Skill 库</a>
+    <button id="account" class="quiet push" disabled>正在连接…</button>
+    <button id="upload" class="primary" disabled><i data-icon="upload"></i>上传 Skill</button>
+  </div></header>
+  <main class="wrap">
+    <p hidden id="demo" class="demo">本地体验 · 使用演示数据，重启服务后清空</p>
+    <div id="notice" role="alert" hidden></div>
+    <section id="library">
+      <div class="hero">
+        <div><h1>Skill 目录</h1><p>浏览、下载和分享 AI 工作流。</p>
+        <label class="search"><i data-icon="search"></i><input id="search" type="search" placeholder="搜索名称、描述或分类" aria-label="搜索 Skill"><kbd>/</kbd></label></div>
+        <img alt="" src="shelf.svg" width="380" height="214">
       </div>
-      <div class="hero-meta">
-        <span id="access-state">公开访问</span>
-        <span>独立页面</span>
+      <div class="row filters">
+        <nav aria-label="分类" id="categories" class="row"></nav>
+        <button class="quiet" id="folders" hidden><i data-icon="folder"></i>管理分类</button>
+        <select id="sort" class="push" aria-label="排序"><option value="date">最近更新</option><option value="name">按名称</option><option value="ready">可下载优先</option></select>
       </div>
-    </header>
-    <section class="toolbar" aria-label="Skill 筛选">
-      <div id="category-tabs" class="tabs" role="tablist" aria-label="Skill 类型"></div>
-      <label class="search"><span>搜索</span><input id="skill-search" type="search" placeholder="搜索 Skill 名称或说明" aria-label="搜索 Skill"></label>
+      <div id="cards" aria-live="polite"><p>正在加载目录…</p></div>
     </section>
-    <p id="page-notice" class="notice" role="status" hidden></p>
-    <div id="catalog" class="catalog" aria-live="polite"></div>
-    <p id="empty" class="empty" hidden>没有符合条件的 Skill。</p>
-    <footer><span>公开 Skill 可直接预览和下载。私密 Skill 需要工具登录或共享密码。</span><span>链接带有当前 Skill 参数，可直接分享。</span></footer>
+    <section hidden id="reader"></section>
+    <noscript>请启用 JavaScript 浏览 Skill。</noscript>
   </main>
-
-  <dialog id="skill-login" aria-labelledby="skill-login-title">
-    <form id="skill-login-form">
-      <div class="dialog-heading"><span class="eyebrow">PRIVATE SKILL</span><button type="button" id="close-login" aria-label="关闭">×</button></div>
-      <h2 id="skill-login-title">登录后查看</h2>
-      <p id="skill-login-hint">私密 Skill 沿用工具的共享登录密码。</p>
-      <input id="skill-login-password" type="password" minlength="10" maxlength="256" autocomplete="current-password" placeholder="请输入共享密码" required>
-      <p id="skill-login-error" class="error" role="alert" hidden></p>
-      <button class="primary" type="submit">登录并继续</button>
-    </form>
-  </dialog>
-  <dialog id="skill-preview" aria-labelledby="preview-title">
-    <div class="preview-heading"><h2 id="preview-title"></h2><button type="button" id="close-preview" aria-label="关闭">×</button></div>
-    <p id="preview-meta" class="muted"></p>
-    <article id="preview-body" class="markdown"></article>
-  </dialog>
+  <dialog id="login" aria-labelledby="login-title"><form>
+    <div class="row"><h2 id="login-title">登录 Skill 库</h2><button type="button" data-close aria-label="关闭"><i data-icon="close"></i></button></div>
+    <p id="hint">使用小助手共享密码。仅在当前标签页登录 Skill 库。</p>
+    <label>密码<input id="password" type="password" required minlength="10" maxlength="256" autocomplete="current-password" autofocus></label>
+    <p role="alert" class="error"></p><button class="primary" type="submit">登录并继续</button>
+  </form></dialog>
+  <dialog id="editor" aria-labelledby="editor-title"><form>
+    <div class="row"><h2 id="editor-title">上传 Skill</h2><button type="button" data-close aria-label="关闭"><i data-icon="close"></i></button></div>
+    <p class="audience" id="draft" hidden>文件只在此页处理。发布服务连接后，重新选择文件即可发布。关闭前请下载草稿。</p>
+    <div class="edit-grid">
+      <div class="source">
+        <button class="drop" type="button" id="drop"><i data-icon="upload"></i><strong>拖入 SKILL.md 或点此选择</strong><small>UTF-8 Markdown · 最大 1 MiB</small></button>
+        <input hidden type="file" accept=".md,.markdown" id="file">
+        <div class="row tabs"><button type="button" id="write" aria-pressed="true">正文</button><button type="button" id="preview" aria-pressed="false">预览</button><small class="push" id="size"></small></div>
+        <textarea id="content" aria-label="Markdown 正文" spellcheck="false" placeholder="也可以在这里粘贴 Markdown。会自动识别 name 和 description。"></textarea>
+        <article class="markdown" hidden id="rendered"></article>
+      </div>
+      <div class="metadata">
+        <label>名称<input required maxlength="80" name="title" placeholder="例如 Unity 日志分析"></label>
+        <label>简介<textarea name="summary" rows="2" maxlength="240" placeholder="适用场景和使用方法"></textarea></label>
+        <div class="row"><label>分类<select name="category"></select></label><button type="button" id="add-folder" title="新建分类" aria-label="新建分类"><i data-icon="plus"></i></button></div>
+        <div class="row"><label>版本<input name="version" maxlength="30" placeholder="1.0.0"></label>
+        <label>状态<select name="status"><option value="maintenance">正在维护</option><option value="unuploaded">未上传</option><option value="stopped">停止维护</option></select></label></div>
+        <label>访问权限<select name="visibility"><option value="private">私密</option><option value="inherit">跟随分类</option><option value="public">公开</option></select></label>
+        <div class="audience"></div>
+      </div>
+    </div>
+    <p role="alert" class="error"></p>
+    <div class="row submit"><button class="push" type="button" data-close>取消</button><button class="primary" type="submit">发布 Skill</button></div>
+  </form></dialog>
+  <dialog id="folder" aria-labelledby="folder-title"><form>
+    <div class="row"><h2 id="folder-title">管理分类</h2><button type="button" data-close aria-label="关闭"><i data-icon="close"></i></button></div>
+    <label>选择分类<select name="current"></select></label>
+    <label>分类名称<input name="label" required maxlength="40"></label>
+    <label>默认访问权限<select name="visibility"><option value="private">私密</option><option value="public">公开</option></select></label>
+    <div class="audience"></div><p class="error" role="alert"></p>
+    <button class="primary" type="submit">保存分类</button>
+  </form></dialog>
+  <dialog id="copy"><div class="row"><h2>手动复制</h2><button type="button" data-close aria-label="关闭"><i data-icon="close"></i></button></div><textarea aria-label="待复制内容" readonly></textarea></dialog>
+  <div id="toast" role="status" hidden></div>
 </body>
 </html>

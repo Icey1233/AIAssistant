@@ -45,6 +45,7 @@ function renderNavigation() {
     allPages.setAttribute("aria-label", "全部生活功能");
     menu.append(allPages);
   }
+  menu.append(skillLink());
   for (const [heading, ...links] of personal ? lifeNavigation : navigation) {
     menu.append(el("small", "", heading));
     for (const [key, glyph, title, hint = "", action = ""] of links) {
