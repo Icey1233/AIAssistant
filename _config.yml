@@ -1,0 +1,12 @@
+# GitHub Pages can build from main as well as through static.yml.
+# Keep server code, tests and Mac-only tools off the website in either mode.
+exclude:
+  - .github
+  - .DS_Store
+  - README.md
+  - cloud
+  - tests
+  - reminders.py
+  - 启动AI小助手.command
+  - 本机工程.command
+  - 本机预览.command
