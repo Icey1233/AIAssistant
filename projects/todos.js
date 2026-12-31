@@ -32,6 +32,7 @@ function todoProjectOptions() {
 
 const todoStates = ["待完成", "未开始", "进行中", "等待反馈", "已完成"];
 let boardView = preference("board", false);
+let todoSort = preference("todoSort", "priority");
 
 function todoState(item) {
   return item.done ? "已完成" : item.state || "未开始";
@@ -140,7 +141,8 @@ function editTodo(original, source, selectedProject) {
     if (!detailProject && section === "todos") resetFilters();
     refreshView();
   });
-  field("title", "待办事项", "text", original?.title || source?.title, true, true);
+  const titleField = field("title", "待办事项", "text", original?.title || source?.title, true, true);
+  titleField.placeholder = "这次要做什么？";
   field("priority", "优先级", priorities, original?.priority || source?.priority || "中", true);
   field("state", "状态", todoStates.slice(1), original ? todoState(original) : "未开始");
   field("plan", "计划日期", "date", original?.plan ?? source?.plan);
@@ -153,7 +155,28 @@ function editTodo(original, source, selectedProject) {
   field("contactId", "对接人", [["", "未指定"], ...colleagues().map((p) => [p.id, p.name + " " + p.role])],
     original?.contactId || source?.contactId, false, true);
   if (available.length) {
-    choices.append(el("strong", "", "关联项目（可多选）"));
+    const count = el("small");
+    const header = el("strong", "", "关联项目");
+    header.append(count);
+    choices.append(header);
+    const projectList = el("div", "todo-project-list");
+    if (available.length > 6) {
+      const search = el("input");
+      search.type = "search";
+      search.placeholder = "搜索项目名称或路径";
+      search.setAttribute("aria-label", search.placeholder);
+      const empty = el("small", "", "没有匹配的项目");
+      empty.hidden = true;
+      search.oninput = () => {
+        const query = search.value.trim().toLowerCase();
+        for (const label of projectList.children) label.hidden = !label.textContent.toLowerCase().includes(query);
+        empty.hidden = Boolean(projectList.querySelector("label:not([hidden])"));
+      };
+      search.onkeydown = (event) => {
+        if (event.key === "Enter" && !event.isComposing) event.preventDefault();
+      };
+      choices.append(search, empty);
+    }
     for (const [id, title] of available) {
       const label = el("label", "check-field", title);
       const checkbox = el("input");
@@ -161,8 +184,13 @@ function editTodo(original, source, selectedProject) {
       checkbox.value = id;
       checkbox.checked = selected.has(id);
       label.prepend(checkbox);
-      choices.append(label);
+      projectList.append(label);
     }
+    choices.append(projectList);
+    projectList.onchange = () => {
+      count.textContent = "可多选 · 已选 " + projectList.querySelectorAll("input:checked").length;
+    };
+    projectList.onchange();
     recordFields.append(choices);
   }
   field("checklist", "检查清单（每行一项）", "textarea", (original || source)?.checklist?.join("\n"), false, true);
@@ -170,6 +198,7 @@ function editTodo(original, source, selectedProject) {
   tagField(original || source);
   attachments(files.original);
   recordDialog.showModal();
+  titleField.focus();
 }
 
 function nextOccurrence(item) {
@@ -234,11 +263,28 @@ async function changeTodo(item, state) {
   }
 }
 
+// Saving rebuilds the list. Preserve the keyboard position, including within a checklist.
+async function updateTodoControl(control, save) {
+  const card = control.closest(".todo-card");
+  const controls = "input, select, .todo-timer";
+  const position = card && control.matches(":focus-visible") ? [...card.querySelectorAll(controls)].indexOf(control) : -1;
+  control.disabled = true;
+  try { await save(); }
+  finally { control.disabled = false; }
+  if (position < 0 || document.activeElement !== document.body) return;
+  const host = detailProject ? $("#detail-todos") : results;
+  if (!host || !host.querySelector(".todo-toolbar")) return;
+  const updated = [...host.querySelectorAll(".todo-card")].find((node) => node.dataset.todo === card.dataset.todo);
+  const next = updated?.querySelectorAll(controls)[position];
+  const fallback = host.querySelector('.todo-lanes [aria-pressed="true"]');
+  const target = [next, fallback, host.querySelector(".todo-toolbar select")].find((node) => node?.getClientRects().length);
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ block: "nearest" });
+}
+
 function todoStatusSelect(item) {
-  const select = selectBox("待办状态", todoStates.slice(1), todoState(item), (value) => {
-    select.disabled = true;
-    changeTodo(item, value);
-  });
+  const select = selectBox("待办状态", todoStates.slice(1), todoState(item), (value) =>
+    updateTodoControl(select, () => changeTodo(item, value)));
   select.title = "修改待办状态 · " + item.title;
   return select;
 }
@@ -290,7 +336,7 @@ function todosByProject() {
   return byProject;
 }
 
-function projectTodoList(project, items, depth) {
+function projectTodoList(project, items, depth, childTodos, includesChildren) {
   const block = el("div", "project-todos");
   block.style.setProperty("--depth", depth);
   const pending = items.filter((item) => !item.done);
@@ -299,14 +345,17 @@ function projectTodoList(project, items, depth) {
     else expandedTodos.add(project.id);
     display();
   }, "todo-toggle");
-  toggle.append(icon("right"), el("span", "", pending.length ? "待办 " + pending.length : "已完成 " + items.length));
-  toggle.title = project.title + " · 全部待办（含子项目）";
+  const count = pending.length ? "未完成 " + pending.length + " / 共 " + items.length : "全部完成 " + items.length;
+  toggle.append(icon("right"), el("span", "", count));
+  if (includesChildren) toggle.append(el("small", "", "含子项目"));
+  toggle.title = project.title + (includesChildren ? " · 全部待办（含子项目）" : " · 全部待办");
   toggle.setAttribute("aria-label", project.title + " · " + pending.length + " 项未完成，共 " + items.length + " 项待办");
   const list = el("div", "project-task-list");
   function display() {
     const open = expandedTodos.has(project.id);
     toggle.setAttribute("aria-expanded", String(open));
-    const shown = open ? items : pending.slice(0, 1);
+    // When the child rows are visible, preview a task unique to this row.
+    const shown = open ? items : pending.filter(task => !childTodos.has(task)).slice(0, 1);
     list.replaceChildren(...shown.map((item) => taskLine(item, open)));
   }
   block.append(toggle, list);
@@ -320,63 +369,248 @@ function appendChecklist(body, item) {
     tick.type = "checkbox";
     tick.checked = text.startsWith("✓ ");
     const line = el("label", "check-field", text.replace(/^✓ /, ""));
-    tick.onchange = () => runAction(async () => {
+    tick.onchange = () => updateTodoControl(tick, () => runAction(async () => {
       const checklist = [...item.checklist];
       checklist[index] = (tick.checked ? "✓ " : "") + text.replace(/^✓ /, "");
-      tick.disabled = true;
       try {
         await persist([{ ...item, checklist, updated: Date.now() }]);
       } catch (error) {
         tick.checked = !tick.checked;
-        tick.disabled = false;
         throw error;
       }
-    });
+    }));
     line.prepend(tick);
     body.append(line);
   }
 }
 
-function todoCard(item) {
+function todoFacts(item, people) {
+  const facts = el("div", "todo-facts");
+  const fact = (label, glyph, style = "") => {
+    const node = el("span", style, label);
+    if (glyph) node.prepend(icon(glyph));
+    facts.append(node);
+    return node;
+  };
+  const date = (day) => (day.slice(0, 4) === today.slice(0, 4) ? "" : day.slice(0, 4) + "年") + shortDay(day);
+  if (item.plan && item.plan !== item.due) {
+    const plan = item.plan === today ? "今天" : item.plan === addDays(today, 1) ? "明天" : date(item.plan);
+    fact(plan + "计划", "clock").title = item.plan;
+  }
+  if (item.due) {
+    const days = (Date.parse(item.due) - Date.parse(today)) / dayMs;
+    const due = !item.done && days < 0 ? date(item.due) + " 截止 · 逾期 " + -days + " 天" :
+      !item.done && days === 0 ? "今天截止" : !item.done && days === 1 ? "明天截止" : date(item.due) + " 截止";
+    fact(due, "flag", !item.done && days < 0 ? "overdue" : !item.done && days === 0 ? "due-now" : "").title = item.due;
+  }
+  if (people.has(item.contactId)) fact(people.get(item.contactId), "person");
+  if (item.repeat && item.repeat !== "不重复") fact(item.repeat + "重复");
+  if (item.files?.length) fact(item.files.length + " 个附件", "document");
+  if (item.timer) {
+    const start = new Date(item.timer);
+    const since = start.toLocaleDateString() === new Date().toLocaleDateString() ?
+      start.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false }) : start.toLocaleString("zh-CN");
+    fact(since + " 开始计时", "activity", "running");
+  } else if (item.minutes) fact(item.minutes + " 分钟", "activity");
+  if (item.tags) fact(item.tags, "", "todo-tags").title = item.tags;
+  return facts;
+}
+
+function todoSteps(item) {
+  const steps = el("details", "todo-steps");
+  const checked = item.checklist.filter((text) => text.startsWith("✓ ")).length;
+  const summary = el("summary", "", "检查清单");
+  summary.prepend(icon("right"));
+  summary.append(el("span", "", checked + " / " + item.checklist.length));
+  steps.append(summary);
+  steps.open = expandedSteps.has(item.id);
+  steps.ontoggle = () => {
+    if (steps.open) expandedSteps.add(item.id);
+    else expandedSteps.delete(item.id);
+  };
+  appendChecklist(steps, item);
+  return steps;
+}
+
+function todoCard(item, projectInfo, people) {
   const card = el("article", "paper todo-card" + (item.done ? " completed" : ""));
-  const check = el("input");
+  card.dataset.todo = item.id;
+  card.dataset.stage = todoState(item);
+  const check = el("input", "todo-tick");
   check.type = "checkbox";
   check.checked = item.done;
   check.setAttribute("aria-label", (item.done ? "重新打开" : "完成") + item.title);
-  check.onchange = () => {
-    check.disabled = true;
-    changeTodo(item, item.done ? "未开始" : "已完成");
-  };
+  check.onchange = () => updateTodoControl(check, () => changeTodo(item, item.done ? "未开始" : "已完成"));
   const body = el("div", "todo-body");
   const title = el("div", "todo-name");
+  const show = button("", () => preview(item), "todo-open");
+  show.title = item.title;
+  show.append(el("strong", "", item.title));
   const priority = el("span", "priority", item.priority + "优先级");
   priority.dataset.level = item.priority;
-  title.append(el("strong", "", item.title), priority);
+  title.append(show, priority);
   body.append(title);
-  if (item.text) body.append(el("p", "body-text", item.text));
+  if (item.text) {
+    const note = button(item.text, () => preview(item), "todo-note");
+    note.title = "查看完整备注";
+    body.append(note);
+  }
+  const meta = el("div", "todo-meta");
   const links = el("div", "todo-links");
   for (const link of item.links) {
-    const project = projects.find((p) => p.id === link.id);
-    if (project) {
-      const anchor = projectLink(project);
-      anchor.textContent = projectPath(project);
-      links.append(anchor);
-    } else links.append(el("small", "", link.title + "（历史）"));
+    const info = projectInfo.get(link.id);
+    const anchor = info ? projectLink(info.project) : el("small");
+    anchor.title = info ? info.path : link.title + "（历史）";
+    if (info) {
+      anchor.replaceChildren(icon("folder"), el("span", "", info.name));
+      anchor.setAttribute("aria-label", info.path);
+    } else anchor.append(el("span", "", anchor.title));
+    links.append(anchor);
   }
-  if (links.childElementCount) body.append(links);
-  const meta = [item.plan && "计划 " + item.plan, item.due && "截止 " + item.due,
-    colleagues().find((p) => p.id === item.contactId)?.name, item.repeat !== "不重复" && item.repeat,
-    elapsed(item) && elapsed(item) + " 分钟", item.tags].filter(Boolean);
-  if (meta.length) body.append(el("p", item.due && item.due < today && !item.done ? "overdue" : "", meta.join(" · ")));
-  appendChecklist(body, item);
-  const actions = el("div", "entry-actions");
-  actions.append(todoStatusSelect(item));
-  if (!item.done) actions.append(button(item.timer ? "停止计时" : "计时", () => runAction(async () => {
-    await persist([{ ...item, minutes: elapsed(item), timer: item.timer ? null : Date.now(), updated: Date.now() }]);
-  })));
-  actions.append(button("完成情况", () => editCompletion(item)), button("编辑", () => editTodo(item)), button("详情", () => preview(item)), button("删除", () => trash(item)));
-  card.append(check, body, actions);
+  if (links.childElementCount) meta.append(links);
+  const facts = todoFacts(item, people);
+  if (facts.childElementCount) meta.append(facts);
+  if (meta.childElementCount) body.append(meta);
+  if (item.checklist?.length) body.append(todoSteps(item));
+
+  const actions = el("div", "todo-actions");
+  const state = todoStatusSelect(item);
+  state.setAttribute("aria-label", item.title + " · 待办状态");
+  actions.append(state);
+  if (group === "company") actions.append(button("接着做", () => engineering.open(item), "todo-resume"));
+  if (!item.done) {
+    const timer = button("", () => updateTodoControl(timer, () => runAction(() =>
+      persist([{ ...item, minutes: elapsed(item), timer: item.timer ? null : Date.now(), updated: Date.now() }]))), "todo-timer");
+    timer.title = item.timer ? "停止计时" : "开始计时";
+    timer.setAttribute("aria-label", timer.title);
+    timer.setAttribute("aria-pressed", String(Boolean(item.timer)));
+    timer.append(icon("activity"), el("span", "", item.timer ? "停止计时" : "计时"));
+    actions.append(timer);
+  }
+  const other = el("div", "todo-other");
+  other.hidden = true;
+  other.append(button("编辑", () => editTodo(item)), button("完成情况", () => editCompletion(item)),
+    button("详情", () => preview(item)), button("删除", () => trash(item), "danger-link"));
+  const more = button("", () => {
+    other.hidden = !other.hidden;
+    more.setAttribute("aria-expanded", String(!other.hidden));
+    if (!other.hidden) other.scrollIntoView({ block: "nearest" });
+  }, "todo-more");
+  more.title = "更多操作";
+  more.setAttribute("aria-label", "更多操作 · " + item.title);
+  more.setAttribute("aria-expanded", "false");
+  more.append(icon("dots"));
+  card.onkeydown = (event) => {
+    if (event.key === "Escape" && !other.hidden) {
+      more.click();
+      more.focus();
+    }
+  };
+  actions.append(more);
+  card.append(check, body, actions, other);
   return card;
+}
+
+function todoToolbar(items) {
+  const bar = el("div", "todo-toolbar");
+  const total = el("div", "todo-total");
+  total.setAttribute("role", "status");
+  const done = items.filter((item) => item.done).length;
+  const meter = el("progress");
+  meter.max = items.length || 1;
+  meter.value = done;
+  meter.setAttribute("aria-hidden", "true");
+  if (items.length) total.append(el("span", "", "已完成"), el("strong", "", done + " / " + items.length), meter);
+  else total.textContent = "0 项";
+  const sort = selectBox("待办排序", [["priority", "按优先级"], ["due", "按截止日期"], ["recent", "最近更新"]], todoSort, (value) => {
+    todoSort = value;
+    remember("todoSort", value);
+    renderTodos();
+    $(".todo-toolbar select").focus({ preventScroll: true });
+  });
+  const views = el("div", "switch");
+  views.setAttribute("role", "group");
+  views.setAttribute("aria-label", "待办视图");
+  for (const [board, name, glyph] of [[false, "列表", "list"], [true, "看板", "grid"]]) {
+    const view = button(name, () => {
+      if (boardView === board) return;
+      boardView = board;
+      remember("board", boardView);
+      renderTodos();
+      $('.todo-toolbar [aria-pressed="true"]').focus({ preventScroll: true });
+    });
+    view.title = name + "视图";
+    view.setAttribute("aria-label", view.title);
+    view.setAttribute("aria-pressed", String(boardView === board));
+    view.prepend(icon(glyph));
+    views.append(view);
+  }
+  bar.append(total, sort, views);
+  return bar;
+}
+
+function todoBoard(items, cardFor, preferredStage) {
+  const board = el("div", "board");
+  const tabs = el("div", "todo-lanes");
+  tabs.setAttribute("role", "group");
+  tabs.setAttribute("aria-label", "看板分栏");
+  const stages = todoStates.slice(1);
+  const active = items.some((item) => todoState(item) === preferredStage) ? preferredStage :
+    stages.find((stage) => items.some((item) => todoState(item) === stage));
+  board.append(tabs);
+  let dragged = null;
+  function select(stage) {
+    for (const tab of tabs.children) tab.setAttribute("aria-pressed", String(tab.dataset.stage === stage));
+    for (const lane of board.querySelectorAll(".lane")) lane.classList.toggle("selected", lane.dataset.stage === stage);
+  }
+  for (const stage of stages) {
+    const column = el("section", "lane");
+    column.dataset.stage = stage;
+    const tasks = items.filter((item) => todoState(item) === stage);
+    const tab = button(stage, () => select(stage));
+    tab.dataset.stage = stage;
+    tab.append(el("span", "", tasks.length));
+    tabs.append(tab);
+    const heading = el("h3", "", stage);
+    heading.append(el("span", "", tasks.length));
+    column.append(heading);
+    column.ondragover = (event) => {
+      if (!dragged || todoState(dragged) === stage) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      column.classList.add("dropping");
+    };
+    column.ondragleave = (event) => {
+      if (!column.contains(event.relatedTarget)) column.classList.remove("dropping");
+    };
+    column.ondrop = (event) => {
+      if (!dragged) return;
+      event.preventDefault();
+      column.classList.remove("dropping");
+      if (todoState(dragged) !== stage) changeTodo(dragged, stage);
+    };
+    for (const item of tasks) {
+      const card = cardFor(item);
+      card.draggable = true;
+      card.ondragstart = (event) => {
+        if (event.target !== card) return;
+        dragged = item;
+        event.dataTransfer.setData("application/x-todo", item.id);
+        event.dataTransfer.effectAllowed = "move";
+        card.classList.add("dragging");
+      };
+      card.ondragend = () => {
+        dragged = null;
+        card.classList.remove("dragging");
+        for (const target of board.querySelectorAll(".dropping")) target.classList.remove("dropping");
+      };
+      column.append(card);
+    }
+    if (!tasks.length) column.append(el("p", "lane-empty", "暂无待办"));
+    board.append(column);
+  }
+  select(active);
+  return board;
 }
 
 function renderTodos() {
@@ -384,54 +618,70 @@ function renderTodos() {
   const currentId = detailProject?.id || projectSelect.value;
   const descendantIds = detailProject ? detailIds() : projectBranchIds(currentId);
   const filterHost = detailProject ? $("#detail-todo-filters") : null;
-  const state = detailProject ? filterHost.querySelector('[data-todo-filter="state"]').value : $("#kind-filter").value;
-  const priority = detailProject ? filterHost.querySelector('[data-todo-filter="priority"]').value : $("#priority-filter").value;
-  const query = detailProject ? "" : $("#record-search").value.trim().toLowerCase();
+  const stateFilter = detailProject ? filterHost.querySelector('[data-todo-filter="state"]') : $("#kind-filter");
+  if (!detailProject) addDeadlineFilters(stateFilter);
+  const state = stateFilter.value;
+  const priorityFilter = detailProject ? filterHost.querySelector('[data-todo-filter="priority"]') : $("#priority-filter");
+  const priority = priorityFilter.value;
+  const searchInput = detailProject ? filterHost.querySelector("input") : $("#record-search");
+  const query = searchInput.value.trim().toLowerCase();
+  const terms = query.split(/\s+/);
+  const names = new Map();
+  for (const project of projects) names.set(project.title, (names.get(project.title) || 0) + 1);
+  const projectInfo = new Map(projects.map((project) => {
+    const path = projectPath(project);
+    return [project.id, { project, path, name: names.get(project.title) > 1 ? path : project.title }];
+  }));
+  const people = new Map(colleagues().map((person) => [person.id, person.name]));
   const items = records.filter((item) => {
     if (item.kind !== "todo" || item.removed) return false;
     if (currentId && !item.links.some((link) => descendantIds.has(link.id))) return false;
-    if (state === "待完成" ? item.done : state && todoState(item) !== state) return false;
     if (priority && item.priority !== priority) return false;
+    if (state === "逾期") {
+      if (item.done || !item.due || item.due >= today) return false;
+    } else if (state === "今天到期") {
+      if (item.done || item.due !== today) return false;
+    } else if (state === "未设期限") {
+      if (item.done || item.due) return false;
+    } else if (state === "待完成" ? item.done : state && todoState(item) !== state) return false;
     if (!query) return true;
-    const names = item.links.map((link) => {
-      const project = projects.find((p) => p.id === link.id);
-      return project ? projectPath(project) : link.title;
-    });
-    return searchable(item).includes(query) || names.join(" ").toLowerCase().includes(query);
-  }).sort(compareTodos);
+    const paths = item.links.map((link) => projectInfo.get(link.id)?.path || link.title);
+    const text = [searchable(item), ...paths, people.get(item.contactId), item.plan, item.due].join(" ").toLowerCase();
+    return terms.every((term) => text.includes(term));
+  }).sort((a, b) => {
+    const order = todoSort === "due" ? (a.due || "z").localeCompare(b.due || "z") :
+      todoSort === "recent" ? b.updated - a.updated : 0;
+    return Number(a.done) - Number(b.done) || order || compareTodos(a, b);
+  });
   if (detailProject) $("#todo-count").textContent = items.length;
-  const bar = el("div", "row-tools");
-  bar.append(el("small", "", [items.length + " 项", state, priority && priority + "优先级", query].filter(Boolean).join(" · ")),
-    button(boardView ? "列表视图" : "看板视图", () => {
-      boardView = !boardView;
-      remember("board", boardView);
+  const lane = host.querySelector(".lane.selected")?.dataset.stage || host.dataset.stage;
+  const cardFor = (item) => todoCard(item, projectInfo, people);
+  host.replaceChildren(todoToolbar(items));
+  if (!items.length) {
+    const filtered = state || priority || query || (!detailProject && currentId);
+    const empty = el("section", "paper todo-empty");
+    const reset = () => {
+      if (!detailProject) return $("#clear-filters").click();
+      stateFilter.value = priorityFilter.value = searchInput.value = "";
       renderTodos();
-    }, "link-button"));
-  host.replaceChildren(bar);
-  if (!boardView) host.append(...items.map(todoCard));
+    };
+    empty.append(icon(filtered ? "search" : "check"), el("h2", "", filtered ? "没有匹配的待办" : "还没有待办"),
+      filtered ? button("清除筛选", reset, "link-button") : button("新建待办", () => editTodo(), "link-button"));
+    host.append(empty);
+  } else if (boardView) host.append(todoBoard(items, cardFor, lane));
   else {
-    const board = el("div", "board");
-    for (const stage of todoStates.slice(1)) {
-      const column = el("div", "lane");
-      const group = items.filter((item) => todoState(item) === stage);
-      column.append(el("h3", "", stage + " · " + group.length));
-      column.ondragover = (event) => event.preventDefault();
-      column.ondrop = (event) => {
-        event.preventDefault();
-        const todo = items.find((r) => r.id === event.dataTransfer.getData("application/x-todo"));
-        if (todo && todoState(todo) !== stage) changeTodo(todo, stage);
-      };
-      for (const item of group) {
-        const card = todoCard(item);
-        card.draggable = true;
-        card.ondragstart = (event) => event.dataTransfer.setData("application/x-todo", item.id);
-        column.append(card);
-      }
-      board.append(column);
-    }
-    host.append(board);
+    const list = el("div", "todo-list");
+    list.append(...items.map(cardFor));
+    host.append(list);
   }
-  if (!items.length) host.append(el("p", "paper", query || state || priority ? "暂无匹配的待办" : "暂无待办"));
+}
+
+function addDeadlineFilters(select) {
+  if (select.querySelector("optgroup")) return;
+  const dates = el("optgroup");
+  dates.label = "未完成的待办";
+  for (const filter of ["今天到期", "逾期", "未设期限"]) dates.append(new Option(filter, filter));
+  select.append(dates);
 }
 
 function projectBranchIds(rootId) {
@@ -455,6 +705,7 @@ function todoFilters(host, idPrefix) {
   state.dataset.todoFilter = "state";
   state.setAttribute("aria-label", "筛选待办状态");
   for (const [value, label] of [["", "全部状态"], ...todoStates.map((s) => [s, s])]) state.add(new Option(label, value));
+  addDeadlineFilters(state);
   const priority = el("select");
   priority.dataset.todoFilter = "priority";
   priority.setAttribute("aria-label", "筛选待办优先级");

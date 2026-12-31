@@ -14,15 +14,19 @@ function renderToday() {
   const inbox = records.filter((r) => r.kind === "inbox");
   const main = el("div", "agenda-main");
   const side = el("aside", "agenda-side");
-  const image = el("img", "day-print");
-  image.src = "./morning.jpg";
-  image.alt = "";
+  const focused = open.filter(item => taskRank(item) < 5);
   const layout = el("div", "agenda");
-  layout.append(main, side);
-  main.append(agendaDate(), weekStrip(), dayBrief(open, pending, done, inbox));
-  side.append(image, agendaDeadlines());
-  const pinned = projects.filter((p) => p.pin || p.favorite).sort(compare);
-  if (pinned.length) side.append(listPanel("常用项目", pinned));
+  layout.append(agendaCover(focused, done), main, side);
+  main.append(dayBrief(focused, pending, done, inbox));
+  const engineeringLink = el("a", "engineering-entry");
+  engineeringLink.href = "#engineering";
+  const text = el("span");
+  text.append(el("strong", "", "工程与资料"), el("small", "", "查找本机分支、文档和交接"));
+  engineeringLink.append(icon("branch"), text, icon("right"));
+  const handoff = engineering.todayPanel(open, pending);
+  if (handoff) side.append(handoff);
+  side.append(agendaDeadlines(), journalProjects());
+  if (!handoff) side.append(engineeringLink);
   const recent = records.filter((r) => types[r.kind]).sort((a,b) => b.updated - a.updated);
   if (recent.length) {
     const more = el("details", "agenda-history");
@@ -34,13 +38,42 @@ function renderToday() {
     const write = button("写" + sections.logs[0], () => openEntry("logs", null, { day: pickedDay || today }), "link-button");
     drafts.replaceChildren(write);
   }
+  drafts.classList.add("journal-drafts");
   main.append(drafts);
   results.replaceChildren(layout);
 }
+function journalProjects() {
+  const section = el("section", "journal-projects");
+  const header = el("div", "journal-heading");
+  const available = projects.filter(p => !p.archived && !ancestors(p).some(a => a.archived));
+  const favorites = available.filter(p => p.pin || p.favorite).sort(compare);
+  const active = available.filter(p => p.status === "active").sort(compare);
+  const items = favorites.length ? favorites : active.slice(0, 4);
+  const overview = button("项目概览", () => { location.hash = "overview"; });
+  overview.append(icon("right"));
+  header.append(el("h2", "", favorites.length ? "常用项目" : "进行中的项目"), overview);
+  section.append(header);
+  for (const p of items) {
+    const link = projectLink(p);
+    link.title = projectPath(p);
+    const progress = el("span", "journal-meter");
+    progress.style.setProperty("--progress", p.progress + "%");
+    link.replaceChildren(projectSymbol(p), el("strong", "", p.title), progress, el("small", "", p.progress + "%"));
+    section.append(link);
+  }
+  if (!items.length) {
+    const add = button("新建项目", () => edit(), "link-button");
+    add.prepend(icon("plus"));
+    section.append(add);
+  }
+  return section;
+}
+
 // Keep unfinished edits across dashboard redraws and reloads of the same tab.
 const draftKey = storageKey + ".dailyDrafts";
 const draftEdits = new Map();
-if (!demo) {
+function restoreDrafts() {
+  if (demo) return;
   try {
     for (const [key, draft] of JSON.parse(sessionStorage.getItem(draftKey) || "[]")) {
       if (draft.day === today) draftEdits.set(key, draft);

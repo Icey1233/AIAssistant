@@ -3,6 +3,18 @@
 const $ = (selector) => document.querySelector(selector);
 const all = (selector) => [...document.querySelectorAll(selector)];
 const icons = {
+  down: '<path d="m6 9 6 6 6-6"/>',
+  arrow: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
+  turn: '<path d="M20 5v10H4m5-5-5 5 5 5"/>',
+  flag: '<path d="M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0"/>',
+  message: '<path d="M20 11a8 8 0 0 1-8 8H4l1-4A8 8 0 1 1 20 11ZM8 10h8m-8 3h5"/>',
+  branch: '<path d="M6 3v12m12-6c0 5-6 8-9 8"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/>',
+  sunrise: '<path d="M2 17h20M5 21h14M6 17a6 6 0 1 1 12 0M12 3v4M3 8l2 2m16-2-2 2"/>',
+  panel: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>',
+  settings: '<path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/>',
+  nextDay: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M9 15h6m-2-2 2 2-2 2"/>',
+  external: '<path d="M6 18 18 6M7 6h11v11"/>',
+  dots: '<path stroke-width="3.5" d="M5 12h.01M12 12h.01M19 12h.01"/>',
   meals: '<path d="M3 11h18a9 9 0 0 1-18 0Zm5 9h8M8 8c-3-3 2-3 0-6m5 6c-3-3 2-3 0-6m5 6c-3-3 2-3 0-6"/>',
   cats: '<path d="M4 9 3 3l6 3a13 13 0 0 1 6 0l6-3-1 6c5 15-21 15-16 0Zm4 3v1m8-1v1m-5 2h2l-1 1Z"/>',
   fitness: '<path d="M7 17 17 7M3 14l7 7M1 17l6 6M14 3l7 7M17 1l6 6M5 16l-2 2m5 1-2 2M16 5l2-2m1 5 2-2"/>',
@@ -83,7 +95,7 @@ function monthStart(day) {
 
 let today = localDay();
 let month = monthStart(today);
-const openLifeHome = new URLSearchParams(location.search).get("space") === "personal" && ["", "#today"].includes(location.hash);
+const openLifeHome = new URLSearchParams(location.search).get("space") === "personal";
 // Keep the checklist payload out of HTTP requests and remove it from browser history.
 let packRequest = !demo && location.protocol === "https:" && location.hash.startsWith("#pack-add=")
   ? location.hash.slice("#pack-add=".length) : "";
@@ -200,8 +212,10 @@ function message(node, text = "") {
 }
 
 function load() {
+  if (protectedWorkspace && !activeLogin(cloudSession)) return;
   try {
-    setProjects(readProjects());
+    if (demo && !ready) setProjects(examples());
+    else setProjects(readProjects());
     message($("#notice"));
     $("#create").disabled = false;
     $("#first-create").disabled = false;
@@ -272,7 +286,7 @@ function projectButton(p, className) {
   const copy = el("span", "copy");
   copy.append(el("strong", "", (p.pin ? "↑ " : "") + (p.favorite ? "★ " : "") + p.title));
   if (p.description && view === "list") copy.append(el("small", "description", p.description));
-  const subtitle = view === "timeline" ? groups[p.group] + " · " + statuses[p.status] : p.step;
+  const subtitle = view === "timeline" ? statuses[p.status] : p.step;
   if (subtitle) {
     const text = el("small", "", subtitle);
     if (view === "timeline") text.append(el("span", "compact-progress", " · " + p.progress + "%"));
@@ -280,7 +294,7 @@ function projectButton(p, className) {
   }
   label.append(projectSymbol(p), copy);
   button.append(label);
-  button.title = [p.title, p.description, p.start + " 至 " + (p.end || "待定"), p.progress + "%"].filter(Boolean).join(" · ");
+  button.title = [p.title, p.description, p.step, p.start + " 至 " + (p.end || "待定"), p.progress + "%"].filter(Boolean).join(" · ");
   return button;
 }
 
@@ -376,17 +390,24 @@ function progressButton(project) {
     const input = field("progress", project.title + " · 进度 (%)", "number", project.progress, true, true);
     input.min = 0;
     input.max = 100;
+    const slider = el("input", "full project-slider");
+    slider.type = "range";
+    slider.value = input.value;
+    slider.setAttribute("aria-label", "拖动调整项目进度");
+    slider.oninput = () => { input.value = slider.value; };
+    input.oninput = () => { slider.value = input.value; };
+    recordFields.append(slider);
     recordDialog.showModal();
+    input.select();
   }, "progress");
   control.title = "调整进度";
+  control.setAttribute("aria-label", project.title + " · 调整进度，当前 " + project.progress + "%");
   return control;
 }
 
 function listRow(p, depth) {
   const row = el("div", "row " + p.group);
   row.append(projectButton(p, "open-project"));
-  const category = el("span", "tag", groups[p.group]);
-  category.prepend(icon(p.group === "company" ? "office" : "person"));
   const due = deadline(p);
   const start = dateCell(p, "start");
   const end = dateCell(p, "end", due);
@@ -401,7 +422,7 @@ function listRow(p, depth) {
   const editIcon = button("", () => preview(p), "edit");
   editIcon.title = "快速预览";
   editIcon.setAttribute("aria-label", "预览" + p.title);
-  editIcon.append(icon("right"));
+  editIcon.append(icon("panel"));
   const actions = el("div", "project-buttons");
   const todo = button("", () => editTodo(null, null, p), "add-todo");
   todo.title = "为「" + p.title + "」新建待办";
@@ -416,18 +437,24 @@ function listRow(p, depth) {
   }
   actions.append(todo);
   actions.append(editIcon);
-  row.append(category, status, start, end, progress, actions);
+  row.append(status, start, end, progress, actions);
   return row;
 }
 
+// A search can reveal a collapsed branch without changing the saved tree.
+const filteredBranches = new Set();
 function renderList(items) {
   const head = el("div", "row table-head");
-  for (const label of ["项目 / 描述 / 下一步", "归属", "状态", "开始日期", "截止日期", "进度"]) {
+  for (const label of ["项目", "状态", "开始日期", "截止日期", "进度", "快捷操作"]) {
     head.append(el("span", "", label));
   }
+  const filtered = Boolean(search.value.trim() || filter.value !== "all" || ["archived", "favorite"].includes($("#project-mode").value));
+  const folded = filtered ? filteredBranches : collapsed;
   const tasks = todosByProject();
+  const parentsWithTasks = new Set(projects.filter(p => p.parentId && tasks.has(p.id)).map(p => p.parentId));
   const tree = new Map();
-  const visible = new Set(items);
+  const matching = new Set(items);
+  const visible = new Set(matching);
   for (const item of items) {
     for (const parent of ancestors(item)) visible.add(parent);
   }
@@ -441,19 +468,20 @@ function renderList(items) {
   let toggleCount = 0;
   function appendChildren(parent, depth) {
     for (const item of tree.get(parent) || []) {
-      const branch = el("div", "branch");
+      const branch = el("div", depth ? "branch child-branch" : "branch");
       branch.style.setProperty("--depth", depth);
       const children = tree.get(item.id);
-      const open = !collapsed.has(item.id);
+      const open = !folded.has(item.id);
+      if (!matching.has(item)) branch.classList.add("context-project");
       if (children) {
         const toggle = el("button", "tree-toggle");
         toggle.append(icon("right"));
         toggle.setAttribute("aria-expanded", String(open));
         toggle.setAttribute("aria-label", (open ? "收起" : "展开") + item.title);
         toggle.onclick = () => {
-          if (open) collapsed.add(item.id);
-          else collapsed.delete(item.id);
-          remember("collapsed", [...collapsed]);
+          if (open) folded.add(item.id);
+          else folded.delete(item.id);
+          if (!filtered) remember("collapsed", [...collapsed]);
           renderList(items);
           host.querySelectorAll(".tree-toggle")[index].focus({ preventScroll: true });
         };
@@ -462,7 +490,11 @@ function renderList(items) {
       }
       branch.append(listRow(item, depth));
       host.append(branch);
-      if (tasks.has(item.id)) host.append(projectTodoList(item, tasks.get(item.id), depth));
+      if (matching.has(item) && tasks.has(item.id)) {
+        const expanded = open ? children?.filter(child => matching.has(child)) : null;
+        const childTodos = new Set(expanded?.flatMap(child => tasks.get(child.id) || []));
+        host.append(projectTodoList(item, tasks.get(item.id), depth, childTodos, parentsWithTasks.has(item.id)));
+      }
       if (children && open) appendChildren(item.id, depth + 1);
     }
   }
@@ -476,26 +508,37 @@ function scheduledEnd(project) {
 
 function renderTimeline(items, days) {
   const panel = el("div", "timeline");
+  panel.setAttribute("role", "region");
+  panel.setAttribute("aria-label", "项目时间轴");
+  panel.classList.toggle("zoom-days", timelineZoom);
   panel.style.setProperty("--days", days);
   const head = el("div", "time-row");
   const dates = el("span", "track days");
   const background = el("span", "track");
   for (let i = 0; i < days; i++) {
     const day = addDays(month, i);
-    const weekend = [0, 6].includes(new Date(day).getUTCDay());
+    const weekday = new Date(day).getUTCDay();
+    const weekend = [0, 6].includes(weekday);
     const cls = day === today ? "now" : weekend ? "weekend" : "";
-    dates.append(el("span", cls, String(i + 1)));
+    const cell = el("span", cls);
+    cell.title = day + " 周" + "日一二三四五六"[weekday];
+    if (day === today) cell.setAttribute("aria-current", "date");
+    cell.append(el("small", "", "日一二三四五六"[weekday]), el("b", "", i + 1));
+    dates.append(cell);
     background.append(el("em", cls));
   }
-  head.append(el("strong", "", "项目 / 状态"), dates);
+  head.append(el("strong", "", "项目 / 进度"), dates);
   panel.append(head);
   for (const p of items) {
     const row = projectButton(p, "time-row");
+    row.dataset.tone = deadline(p).type || p.status;
     const lane = background.cloneNode(true);
     const left = Math.max(0, (Date.parse(p.start) - Date.parse(month)) / dayMs);
     const end = scheduledEnd(p);
     const right = end ? Math.min(days, (Date.parse(end) - Date.parse(month)) / dayMs + 1) : days;
     const bar = el("span", "bar" + (end ? "" : " open"));
+    if (p.start < month) bar.classList.add("from-before");
+    if (end && end > addDays(month, days - 1)) bar.classList.add("into-next");
     bar.style.setProperty("--left", 100 * left / days + "%");
     bar.style.setProperty("--width", 100 * (right - left) / days + "%");
     const fill = el("i");
@@ -509,8 +552,10 @@ function renderTimeline(items, days) {
   }
   $("#results").replaceChildren(panel);
   const todayColumn = dates.querySelector(".now");
-  if (todayColumn && panel.scrollWidth > panel.clientWidth) {
-    const dayNumber = Number(today.slice(-2)) - 1;
+  if (panel.scrollWidth > panel.clientWidth) {
+    const showToday = todayColumn && items.some((p) => p.start <= today && (!scheduledEnd(p) || scheduledEnd(p) >= today));
+    const dayNumber = showToday ? Number(today.slice(-2)) - 1 :
+      Math.max(0, Math.min(...items.map((p) => (Date.parse(p.start) - Date.parse(month)) / dayMs)));
     const available = panel.clientWidth - head.firstChild.offsetWidth;
     panel.scrollLeft = (dayNumber + 0.5) * dates.offsetWidth / days - available / 2;
   }
@@ -529,8 +574,12 @@ function render() {
   });
   const scoped = visible;
   const query = search.value.toLowerCase().trim();
-  let items = scoped.filter((p) => matches(p, filter.value)
-    && [p.title, p.description, p.step, p.tags].join(" ").toLowerCase().includes(query)).sort(compare);
+  const terms = query.split(/\s+/);
+  let items = scoped.filter((p) => {
+    if (!matches(p, filter.value)) return false;
+    const text = [p.title, p.description, p.step, p.tags].join(" ").toLowerCase();
+    return terms.every((term) => text.includes(term));
+  }).sort(compare);
 
   $(".today").textContent = new Intl.DateTimeFormat("zh-CN", {
     year: "numeric", month: "long", day: "numeric", weekday: "long", timeZone: "UTC",
@@ -549,6 +598,7 @@ function render() {
   const monthDays = lastDay.getUTCDate();
   const last = addDays(month, monthDays - 1);
   $(".month-bar").hidden = view !== "timeline";
+  $("#clear-project-query").hidden = !query && filter.value === "all" && mode === "live";
   if (view === "timeline") {
     $("#month").textContent = month.slice(0, 4) + " 年 " + Number(month.slice(5, 7)) + " 月";
     $("#prev").disabled = month === "0001-01-01";
@@ -567,10 +617,12 @@ function render() {
   } else {
     $(".empty h2").textContent = first ? "开始你的第一个项目" : "没有符合条件的项目";
     $(".empty p").textContent = first ? "记下开始日期和下一步，随时切换列表和时间轴。" : "试试其他分类、状态或日期。";
-    $(".empty a").hidden = !first || demo;
+    $(".empty a").hidden = protectedWorkspace || !first || demo;
     $("#reset").hidden = first;
   }
-  $("#total").textContent = "共 " + items.length + " 个项目";
+  const contextCount = all("#results .context-project").length;
+  $("#total").textContent = contextCount ? "匹配 " + items.length + " 个项目，另显示 " + contextCount + " 个上级" :
+    "共 " + items.length + " 个项目";
 }
 
 function updateProgress() {
@@ -787,6 +839,46 @@ $("#delete").onclick = async () => {
 for (const button of all("[data-close]")) {
   button.onclick = () => button.closest("dialog").close();
 }
+let timelineZoom = false;
+function arrangeProjectTools() {
+  const primary = el("div", "project-heading-actions");
+  const template = $("#from-template");
+  template.textContent = "用模板";
+  template.title = "使用项目模板";
+  template.setAttribute("aria-label", template.title);
+  template.prepend(icon("grid"));
+  primary.append(template, $("#create"));
+  $("#overview .heading").append(primary);
+  const clear = el("button", "link-button", "重置");
+  clear.id = "clear-project-query";
+  clear.title = "清除项目筛选";
+  clear.setAttribute("aria-label", clear.title);
+  clear.hidden = true;
+  clear.onclick = () => {
+    $("#project-mode").value = "live";
+    filter.value = "all";
+    search.value = "";
+    revealMatches();
+    search.focus();
+  };
+  const tools = $("#overview .tools");
+  tools.prepend($("#project-mode"));
+  tools.append($("#sort-projects"), $("#views"));
+  $("#overview .query").append(clear);
+  $("#overview > .row-tools").remove();
+  $('#sort-projects [value="due"]').textContent = "按截止日";
+  search.placeholder = "搜索项目";
+  const zoom = el("button", "timeline-zoom", "放大日期");
+  zoom.setAttribute("aria-pressed", "false");
+  zoom.onclick = () => {
+    timelineZoom = !timelineZoom;
+    zoom.textContent = timelineZoom ? "全月" : "放大日期";
+    zoom.setAttribute("aria-pressed", String(timelineZoom));
+    render();
+  };
+  $(".month-bar").append(zoom);
+}
+arrangeProjectTools();
 $("#create").onclick = () => edit();
 $("#first-create").onclick = () => edit();
 function reset() {
@@ -811,7 +903,7 @@ for (const button of all("[data-view]")) {
   };
 }
 function revealMatches() {
-  if (search.value.trim() || filter.value !== "all") collapsed.clear();
+  filteredBranches.clear();
   render();
 }
 search.oninput = revealMatches;
@@ -821,7 +913,6 @@ $("#next").onclick = () => { month = monthStart(addDays(month, 31)); render(); }
 $("#current").onclick = () => { month = monthStart(today); render(); };
 
 if (demo) {
-  setProjects(examples());
   $(".demo-note").hidden = false;
   $("#backup").hidden = true;
   $("#storage-hint").hidden = true;
@@ -834,6 +925,7 @@ if (demo) {
   });
 }
 setInterval(() => {
+  if (!ready || (protectedWorkspace && !activeLogin(cloudSession))) return;
   const next = localDay();
   if (next === today) return;
   if (month === monthStart(today)) month = monthStart(next);

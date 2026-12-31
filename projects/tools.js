@@ -3,7 +3,10 @@
 let apiKey = "";
 const bridgeUrl = "http://127.0.0.1:43176";
 let codexSession;
-try { codexSession = JSON.parse(sessionStorage.getItem("codexSession")); } catch {}
+function restoreConnection() {
+  try { codexSession = JSON.parse(sessionStorage.getItem("codexSession")); }
+  catch { codexSession = null; }
+}
 
 function aiConnection() {
   if (!codexSession) return preference("ai", {});

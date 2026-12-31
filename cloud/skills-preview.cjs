@@ -25,7 +25,7 @@ class PreviewStore {
   }
   async list({ prefix, "max-keys": limit = 1000 }) {
     const keys = [...db.keys()].filter(name => name.startsWith(prefix)).sort();
-    return { objects: keys.slice(0, limit).map(name => ({ name })), isTruncated: keys.length > limit };
+    return { objects: keys.slice(0, limit).map(name => ({ name, size: db.get(name).length })), isTruncated: keys.length > limit };
   }
 }
 class PreviewSTS {
@@ -112,9 +112,13 @@ const server = http.createServer(async (req, res) => {
     const file = await fs.promises.realpath(path.join(root, decodeURIComponent(url.slice(8)) || "index.html"));
     const type = types[path.extname(file)];
     if (!file.startsWith(root + path.sep) || !type) return end(404);
-    return end(200, await fs.promises.readFile(file), { "Content-Type": type + "; charset=utf-8" });
+    let body = await fs.promises.readFile(file);
+    // This standalone preview only serves the library, not the rest of the site.
+    if (file === path.join(root, "index.html")) body = body.toString().replace('<nav class="public-links"', '<nav hidden class="public-links"');
+    return end(200, body, { "Content-Type": type + "; charset=utf-8" });
   } catch {
     return end(404);
   }
 });
-createDemoOwner().then(() => server.listen(port, "127.0.0.1"));
+if (require.main === module) createDemoOwner().then(() => server.listen(port, "127.0.0.1"));
+module.exports = { createDemoOwner, invoke };

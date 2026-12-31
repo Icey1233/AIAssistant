@@ -50,6 +50,17 @@ function applySpace() {
   options(fields.group, [[group, groups[group]]], group);
   document.documentElement.dataset.space = group;
   const personal = group === "personal";
+  if (localPreview && location.protocol === "http:") {
+    const note = $(".demo-note");
+    note.hidden = false;
+    note.querySelector("span").textContent = demo ? "示例预览 · 项目和待办刷新后重置" : "本机体验 · 仅保存在此浏览器";
+    const link = note.querySelector("a");
+    const target = workspaceLocation(group, "today");
+    if (demo) target.searchParams.delete("demo");
+    else target.searchParams.set("demo", "1");
+    link.href = target;
+    link.firstChild.textContent = demo ? "回到本机数据 " : "查看示例 ";
+  }
   renderNavigation();
   if (!personal) resetLifeView();
   const labels = { today: personal ? "生活手帐" : "今日工作台", calendar: personal ? "生活日历" : "工作日历",
@@ -58,7 +69,7 @@ function applySpace() {
   sections.logs[2] = personal ? "写日记" : "写日志";
   for (const [key, name] of Object.entries(labels)) {
     sections[key][0] = name;
-    $(".modules [href='#" + key + "']").lastChild.textContent = name;
+    $(".modules [href='#" + key + "']").querySelector(".nav-label").textContent = name;
   }
   $("#assistant-title").textContent = personal ? "生活助手" : "工作助手";
 }
@@ -67,6 +78,21 @@ space.onchange = async () => {
   const selected = space.value;
   space.value = group;
   if (!ready || selected === group || (reportDirty && !await saveReport())) return;
+  const url = workspaceLocation(selected, "today");
+  history.pushState(null, "", url);
+  switchWorkspace(selected);
+  showSection();
+  window.scrollTo(0, 0);
+};
+function workspaceLocation(selected, target) {
+  const url = new URL(location.href);
+  if (selected === "personal") url.searchParams.set("space", "personal");
+  else url.searchParams.delete("space");
+  url.hash = target;
+  return url;
+}
+
+function switchWorkspace(selected) {
   group = selected;
   expandedSteps.clear();
   pickedDay = "";
@@ -84,10 +110,8 @@ space.onchange = async () => {
   resetFilters();
   projectSelect.replaceChildren();
   reset();
-  history.replaceState(null, "", "#today");
-  showSection();
   message($("#notice"));
-};
+}
 
 function taskRank(item) {
   if (item.due && item.due < today) return 0;
@@ -116,27 +140,60 @@ function goDay(day) {
   renderToday();
 }
 
-function agendaDate() {
+function agendaCover(focused, done) {
   const day = pickedDay || today;
-  const header = el("header", "agenda-date");
-  const stamp = el("div");
-  stamp.append(el("span", "", day.slice(0, 4) + " 年　/　" + (group === "personal" ? "生活手帐" : "工作日程")),
-    el("h1", "", shortDay(day)), el("b", "", "周" + "日一二三四五六"[new Date(day).getUTCDay()]));
+  const cover = el("header", "day-cover");
+  const image = el("img", "day-print");
+  image.src = "./morning.jpg";
+  image.alt = "";
+  const content = el("div", "date-page");
+  const date = el("div", "date-stamp");
+  const year = button(day.slice(0, 4) + " 年", () => {
+    calendarMonth = monthStart(day);
+    location.hash = "calendar";
+  }, "year");
+  year.prepend(icon("clock"));
+  year.title = "打开工作日历";
+  const monthDay = el("h1", "", shortDay(day));
+  const seal = el("b", "", "周" + "日一二三四五六"[new Date(day).getUTCDay()]);
+  monthDay.append(seal);
   const tools = el("div", "agenda-tools");
-  if (pickedDay) tools.append(button("回今天", () => goDay(today)));
-  else {
+  if (pickedDay) {
+    const reset = button("回到今天", () => goDay(today));
+    reset.prepend(icon("turn"));
+    tools.append(reset);
+  } else {
     tools.append(button("排计划", () => launchBrief("plan")), button("做复盘", () => launchBrief("wrap")));
     tools.firstChild.prepend(icon("spark"));
   }
-  header.append(stamp, tools);
-  return header;
+  date.append(year);
+  if (!pickedDay) {
+    const total = focused.length + done.length;
+    const status = button("今日完成 " + done.length + " / " + total, () => {
+      agendaTab = "done";
+      renderToday();
+      $(".agenda-tabs [aria-pressed=true]").focus({ preventScroll: true });
+    }, "today-progress");
+    const meter = el("span");
+    meter.style.setProperty("--progress", (total ? done.length / total * 100 : 0) + "%");
+    status.append(meter);
+    if (total) date.append(status);
+  }
+  date.append(monthDay, tools);
+  content.append(date, weekStrip());
+  cover.append(image, content);
+  return cover;
 }
 
 function weekStrip() {
   const day = pickedDay || today;
   const start = addDays(day, -(new Date(day).getUTCDay() + 6) % 7);
   const bar = el("div", "week-strip");
-  const days = new Map([...monthEvents(monthStart(start)), ...monthEvents(monthStart(addDays(start, 6)))]);
+  const endMonth = monthStart(addDays(start, 6));
+  const days = monthEvents(monthStart(start));
+  if (endMonth !== monthStart(start)) {
+    for (const [date, events] of monthEvents(endMonth)) days.set(date, events);
+  }
   function arrow(label, amount, glyph) {
     const control = button("", () => goDay(addDays(day, amount)));
     control.append(icon(glyph));
@@ -151,7 +208,9 @@ function weekStrip() {
     choice.setAttribute("aria-label", date);
     choice.setAttribute("aria-pressed", String(date === day));
     if (date === today) choice.setAttribute("aria-current", "date");
-    if (days.has(date)) choice.classList.add("marked");
+    const count = days.get(date)?.length || 0;
+    if (count) choice.classList.add("marked");
+    choice.title = date + (count ? " · " + count + " 项安排" : "");
     bar.append(choice);
   }
   bar.append(arrow("下一周", 7, "right"));
@@ -160,11 +219,13 @@ function weekStrip() {
 
 function agendaDeadlines() {
   const panel = el("section", "deadline-list");
-  const head = el("div");
-  head.append(el("h2", "", "近期节点"), button("看日历", () => { location.hash = "calendar"; }));
+  const head = el("div", "journal-heading");
+  const calendar = button("看日历", () => { calendarMonth = monthStart(today); location.hash = "calendar"; });
+  calendar.append(icon("right"));
+  head.append(el("h2", "", "近期节点"), calendar);
   panel.append(head);
   const items = projects.filter((p) => !p.archived && !ancestors(p).some((a) => a.archived) && deadline(p).type)
-    .map((p) => ({ date: p.end, label: p.title, show: () => preview(p) }));
+    .map((p) => ({ date: p.end, label: p.title, show: () => { location.hash = projectHash(p); } }));
   if (group === "company") {
     const first = monthStart(today);
     const next = dueDate(first) < today ? monthStart(addDays(first, 31)) : first;
@@ -177,7 +238,11 @@ function agendaDeadlines() {
   for (const item of items.sort((a,b) => a.date.localeCompare(b.date))) {
     const row = button("", item.show);
     const date = el("time", item.date < today ? "overdue" : "", item.date.slice(5).replace("-", "/"));
-    row.append(date, el("strong", "", item.label), item.date < today ? el("small", "overdue", "逾期") : icon("right"));
+    date.dateTime = item.date;
+    row.title = item.date + " · " + item.label;
+    const distance = Math.round((Date.parse(item.date) - Date.parse(today)) / dayMs);
+    const relative = distance < 0 ? "逾期 " + -distance + " 天" : ["今天", "明天", "后天"][distance] || distance + " 天后";
+    row.append(date, el("strong", "", item.label), el("small", distance < 0 ? "overdue" : "", relative));
     panel.append(row);
   }
   if (!items.length) panel.append(button("＋ 新建项目", () => edit(), "link-button"));
@@ -199,15 +264,43 @@ function agendaItem(item) {
     row.append(tick);
   } else row.append(icon(item.kind === "feedback" ? "list" : "archive"));
   const label = button("", () => preview(item), "brief-title");
-  const meta = task ? [item.priority + "优先级", ...item.links.map((p) => p.title), item.due && shortDay(item.due) + " 截止"] :
-    [item.source, item.person, item.projectId && projectLabel(item), shortDay(item.day)];
-  label.append(el("strong", "", headingOf(item)), el("small", "", meta.filter(Boolean).join("  ·  ")));
+  const meta = el("small");
+  const note = (text, style = "") => { if (text) meta.append(el("span", style, text)); };
+  if (task) {
+    note(item.priority + "优先级", "importance");
+    for (const link of item.links) note(projects.find(p => p.id === link.id)?.title || link.title);
+    if (item.due) note((item.due === today ? "今天" : shortDay(item.due)) + "截止",
+      !item.done && item.due <= today ? "overdue" : "");
+    if (item.timer) note("计时中", "timing");
+    if (item.plan > today) note("计划 " + shortDay(item.plan));
+    if (item.done) row.classList.add("finished");
+  } else {
+    note([item.source, item.person].filter(Boolean).join(" · "));
+    if (item.projectId) note(projectLabel(item));
+    note(shortDay(item.day));
+  }
+  label.title = [headingOf(item), ...Array.from(meta.children, n => n.textContent)].join(" · ");
+  label.append(el("strong", "", headingOf(item)), meta);
   row.append(label);
+  if (group === "company" && (task || item.kind === "feedback")) {
+    const resume = button("接着做", () => engineering.open(item), "day-link eng-action");
+    resume.title = "查看工程与交接 · " + item.title;
+    resume.append(icon("arrow"));
+    row.append(resume);
+  }
   if (task) {
     row.dataset.level = item.priority;
-    if (!pickedDay && !item.done && taskRank(item) < 5) row.append(button("排明天", () => postpone(item), "defer"));
-    row.append(todoStatusSelect(item));
-    if (item.due && item.due < today && !item.done) label.lastChild.className = "overdue";
+    if (!pickedDay && !item.done && taskRank(item) < 5) {
+      const later = button("", () => postpone(item), "defer");
+      later.title = "排到明天";
+      later.setAttribute("aria-label", "排到明天 · " + item.title);
+      later.append(icon("nextDay"));
+      row.append(later);
+    }
+    const state = todoStatusSelect(item);
+    state.dataset.state = todoState(item);
+    state.setAttribute("aria-label", item.title + " · 待办状态");
+    row.append(state);
     if (item.checklist?.length) {
       const steps = el("details", "agenda-steps");
       const count = item.checklist.filter((s) => s.startsWith("✓ ")).length;
@@ -228,43 +321,129 @@ function agendaItem(item) {
   return row;
 }
 
-function dayBrief(open, pending, done, inbox) {
+// Keep partially typed titles when a checklist, filter or date redraws the workbench.
+const dailyInputs = new Map();
+function quickTask(day) {
+  const host = el("form", "quick-task");
+  const title = el("input");
+  title.placeholder = pickedDay ? "添加 " + shortDay(day) + " 的待办" : "添加今天的待办";
+  title.setAttribute("aria-label", title.placeholder);
+  title.autocomplete = "off";
+  title.maxLength = 160;
+  const draft = dailyInputs.get(day) || { title: "", projectId: "", priority: "中" };
+  title.value = draft.title;
+  const actions = el("div", "task-options");
+  const project = selectBox("关联项目", [["", "不关联项目"], ...todoProjectOptions()], draft.projectId);
+  const priority = selectBox("优先级", priorities.map(p => [p, p + "优先级"]), draft.priority);
+  function rememberInput() {
+    if (title.value) dailyInputs.set(day, { title: title.value, priority: priority.value, projectId: project.value });
+    else dailyInputs.delete(day);
+    host.classList.toggle("typing", Boolean(title.value));
+  }
+  title.oninput = project.onchange = priority.onchange = rememberInput;
+  rememberInput();
+  const add = el("button", "quick-submit", "添加");
+  add.type = "submit";
+  add.append(icon("turn"));
+  const full = button("详细填写", () => {
+    const data = { plan: day, group, title: title.value.trim(), projectId: project.value, priority: priority.value };
+    editTodo(null, data);
+    recordDialog.addEventListener("close", () => {
+      if (recordDialog.returnValue === "saved") {
+        dailyInputs.delete(day);
+        if (host.isConnected) { title.value = ""; rememberInput(); }
+        else if (group === "company" && section === "today" && !detailProject) renderToday();
+      }
+    }, { once: true });
+  });
+  actions.append(project, priority, full);
+  host.append(icon("plus"), title, add, actions);
+  host.onsubmit = async (event) => {
+    event.preventDefault();
+    if (!title.value.trim()) return title.focus();
+    const owner = projects.find(p => p.id === project.value);
+    const item = { id: crypto.randomUUID(), kind: "todo", group, title: title.value.trim(), text: "",
+      links: owner ? [{ id: owner.id, title: owner.title }] : [], priority: priority.value, state: "未开始",
+      day: today, plan: day, due: "", repeat: "不重复", minutes: 0, checklist: [], files: [] };
+    const controls = [...host.elements];
+    controls.forEach(input => { input.disabled = true; });
+    try {
+      await saveTodo(item);
+      dailyInputs.delete(day);
+      if (section === "today" && group === item.group && (pickedDay || today) === day) {
+        agendaTab = "focus";
+        renderToday();
+        $(".quick-task input").focus({ preventScroll: true });
+      }
+    } catch (error) {
+      controls.forEach(input => { input.disabled = false; });
+      message($("#notice"), error.message);
+      title.focus();
+    }
+  };
+  return host;
+}
+
+function dayBrief(focused, pending, done, inbox) {
   const panel = el("section", "daily-brief");
   const controls = el("div", "day-create");
   const current = pickedDay || today;
-  const add = button("添加待办", () => editTodo(null, { plan: current, group }));
-  add.prepend(icon("plus"));
-  controls.append(add, button("随手记", quickCapture), button("启动 SOP", () => chooseSop()));
+  for (const [label, glyph, action] of [
+    ["添加待办", "plus", () => editTodo(null, { plan: current, group })],
+    ["随手记", "pencil", quickCapture], ["启动 SOP", "list", () => chooseSop()],
+  ]) {
+    const control = button(label, action);
+    control.prepend(icon(glyph));
+    controls.append(control);
+  }
   if (pickedDay) {
     const events = monthEvents(monthStart(current)).get(current) || [];
-    panel.append(el("h2", "", shortDay(current) + "的安排"), ...events.map((event) => calendarEvent(event, current, true)));
-    if (!events.length) panel.append(el("p", "", "这天还没有安排"));
+    panel.classList.add("day-agenda");
+    panel.append(el("h2", "", shortDay(current) + "的安排"), quickTask(current),
+      ...events.map((event) => calendarEvent(event, current, true)));
+    if (!events.length) panel.append(el("p", "agenda-empty", "这天还没有安排。"));
     panel.append(controls);
     return panel;
   }
   const tabs = el("div", "agenda-tabs");
   const list = el("div", "agenda-list");
-  const focused = open.filter((r) => taskRank(r) < 5);
   const views = [
-    ["focus", "今天", focused], ["pending", "跟进", pending], ["inbox", "收件箱", inbox], ["done", "完成", done],
+    ["focus", "今日待办", focused], ["pending", "待跟进", pending], ["inbox", "收件箱", inbox], ["done", "已完成", done],
   ];
+  tabs.setAttribute("role", "group");
+  tabs.setAttribute("aria-label", "今日事项");
   for (const [key, title, items] of views) {
     const tab = button(title, () => {
+      if (key === agendaTab) return;
       agendaTab = key;
-      panel.replaceWith(dayBrief(open, pending, done, inbox));
+      panel.replaceWith(dayBrief(focused, pending, done, inbox));
+      $(".agenda-tabs [aria-pressed=true]").focus({ preventScroll: true });
     });
     tab.append(el("span", "", items.length));
     tab.setAttribute("aria-pressed", String(key === agendaTab));
     tabs.append(tab);
     if (agendaTab !== key) continue;
     list.append(...items.map(agendaItem));
-    if (!items.length) list.append(el("p", "", { focus: "今天的时间可以自由安排。", done: "今天还没有勾选完成的事项。",
-      inbox: "收件箱已清空。", pending: "没有需要跟进的反馈。" }[key]));
+    if (!items.length) {
+      const empty = el("div", "agenda-empty");
+      empty.append(icon(key === "focus" && !done.length ? "sunrise" : "check"),
+        el("strong", "", { focus: done.length ? "今天的待办都完成了" : "今天还没有待办", done: "今天还没有完成的待办",
+          inbox: "收件箱已清空", pending: "没有需要跟进的反馈" }[key]));
+      if (key === "focus" && !done.length) empty.append(el("small", "", "写下第一件事，按回车添加。"));
+      list.append(empty);
+    }
   }
-  panel.append(tabs, list, controls);
+  panel.append(tabs);
+  if (agendaTab === "focus") panel.append(quickTask(current));
+  panel.append(list, controls);
   if (agendaTab === "focus" && pending.length) {
-    panel.append(el("h2", "", "需要跟进"), ...pending.slice(0, 3).map(agendaItem));
-    if (pending.length > 3) panel.append(button("查看全部反馈", () => { location.hash = "feedback"; }, "link-button"));
+    const follow = el("section", "follow-list");
+    const heading = el("div", "journal-heading");
+    const all = button("全部反馈", () => { location.hash = "feedback"; });
+    all.append(icon("right"));
+    heading.append(el("h2", "", "需要跟进"), all);
+    follow.append(heading, ...pending.slice(0, 3).map(agendaItem));
+    panel.append(follow);
   }
   return panel;
 }

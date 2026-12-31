@@ -10,12 +10,24 @@ function projectLink(project) {
   return link;
 }
 
+function projectText(value, name) {
+  const block = el("details", "project-text");
+  block.dataset.text = name;
+  block.open = Boolean($('#project-detail .project-text[data-text="' + name + '"][open]'));
+  const toggle = el("summary");
+  toggle.setAttribute("aria-label", "展开或收起项目" + name);
+  toggle.append(el("span", "", value.replace(/\s+/g, " ")), icon("down"));
+  block.append(toggle, el("span", "", value));
+  return block;
+}
+
 function projectSummary(project, path) {
   const card = el("section", "paper project-summary " + project.group);
   const heading = el("div", "detail-heading");
   const name = el("div", "detail-name");
   name.append(el("h1", "", project.title), statusCell(project));
-  if (project.description) name.append(el("p", "", project.description));
+  if (project.description) name.append(project.description.length > 60 ?
+    projectText(project.description, "描述") : el("p", "", project.description));
   const actions = el("div", "detail-actions");
   actions.append(button("管理", () => manageProject(project)), button("编辑项目", () => edit(project)));
   if (path.length < 2) {
@@ -31,7 +43,7 @@ function projectSummary(project, path) {
   const facts = el("div", "detail-facts");
   for (const [label, value] of [
     ["归属", el("strong", "", groups[project.group])], ["开始日期", dateCell(project, "start")],
-    ["截止日期", dateCell(project, "end")], ["进度", progressButton(project)],
+    ["截止日期", dateCell(project, "end", deadline(project))], ["进度", progressButton(project)],
   ]) {
     const pair = el("div");
     pair.append(el("small", "", label), value);
@@ -58,7 +70,10 @@ function projectSummary(project, path) {
   for (const [label, value] of [["标签", project.tags], ["下一步", project.step], ["备注", project.notes], ["完成日期", project.completedOn]]) {
     if (!value) continue;
     const line = el("div", "detail-line");
-    line.append(el("small", "", label), el("span", "", value));
+    line.append(el("small", "", label));
+    const text = String(value);
+    if (text.length > 68 || text.split("\n").length > 3) line.append(projectText(text, label));
+    else line.append(el("span", "", value));
     card.append(line);
   }
   const children = projects.filter((p) => p.parentId === project.id).sort(compare);
@@ -67,8 +82,8 @@ function projectSummary(project, path) {
     row.append(el("small", "", "子项目"));
     for (const child of children) {
       const link = projectLink(child);
-      link.prepend(projectSymbol(child));
-      link.append(el("small", "", child.progress + "%"), icon("right"));
+      link.title = child.title;
+      link.replaceChildren(projectSymbol(child), el("span", "", child.title), el("small", "", child.progress + "%"), icon("right"));
       row.append(link);
     }
     card.append(row);
@@ -76,19 +91,30 @@ function projectSummary(project, path) {
   return card;
 }
 
+let detailTodoFilters = [];
 function renderProjectDetail() {
   for (const url of attachmentUrls) URL.revokeObjectURL(url);
   attachmentUrls = [];
   const project = detailProject;
-  const savedFilters = all("#detail-todo-filters select").map((s) => s.value);
+  const oldMenu = $("#project-detail .detail-menu");
+  if (!oldMenu) detailTodoFilters = [];
+  else if ($("#detail-todo-filters")) detailTodoFilters = all("#detail-todo-filters select, #detail-todo-filters input").map((s) => s.value);
+  const previousScroll = oldMenu?.scrollLeft || 0;
+  const previousStage = $("#detail-todos .lane.selected")?.dataset.stage;
   const path = ancestors(project);
   const breadcrumbs = el("div", "breadcrumbs");
   const back = el("a", "", "项目概览");
   back.href = "#overview";
   back.prepend(icon("left"));
   breadcrumbs.append(back);
-  for (const parent of path) breadcrumbs.append(icon("right"), projectLink(parent));
-  breadcrumbs.append(icon("right"), el("span", "", project.title));
+  for (const parent of path) {
+    const link = projectLink(parent);
+    link.title = parent.title;
+    breadcrumbs.append(icon("right"), link);
+  }
+  const current = el("span", "", project.title);
+  current.title = project.title;
+  breadcrumbs.append(icon("right"), current);
 
   const host = $("#project-detail");
   const range = selectBox("汇总范围", [["all", "包含所有子项目"], ["own", "仅本项目"]], includeChildren ? "all" : "own", (value) => {
@@ -96,19 +122,35 @@ function renderProjectDetail() {
     renderProjectDetail();
   });
   if (projects.some((p) => p.parentId === project.id)) breadcrumbs.append(range);
+  const bar = el("div", "detail-bar");
   const menu = el("div", "detail-menu");
+  menu.setAttribute("role", "group");
+  menu.setAttribute("aria-label", "项目栏目");
+  bar.append(menu);
   const content = el("div", "detail-content");
-  host.replaceChildren(breadcrumbs, projectSummary(project, path), menu, content);
+  host.replaceChildren(breadcrumbs, projectSummary(project, path), bar, content);
   const ids = detailIds();
   const related = records.filter((r) => inDetail(r, ids) || (r.kind === "archive" && appliesTo(r, project) && !isRetired(r)))
     .sort((a, b) => b.updated - a.updated);
   const kinds = { "总览": "", "待办": "todo", [sections.logs[0]]: "logs", "反馈记录": "feedback", "项目档案": "archive",
     "文档与附件": "document", "性能数据": "sample", "版本": "release", "技术环境": "environment", "Git 记录": "commit", "知识库": "knowledge", "动态": "timeline" };
+  function switchTab(name) {
+    const top = content.getBoundingClientRect().top;
+    const pinned = top <= $(".site").offsetHeight + bar.offsetHeight + 26;
+    detailTab = name;
+    renderProjectDetail();
+    const next = host.querySelector(".detail-content");
+    if (pinned || top > window.innerHeight - 295 || next.getBoundingClientRect().top > window.innerHeight - 295) {
+      next.scrollIntoView({ block: "start" });
+    }
+    host.querySelector('.detail-menu [aria-pressed="true"]')?.focus({ preventScroll: true });
+  }
+  const pick = el("label", "detail-picker");
+  pick.title = "切换项目栏目";
+  pick.append(icon("list"), selectBox("切换项目栏目", Object.keys(kinds), detailTab, switchTab));
+  bar.append(pick);
   for (const [name, kind] of Object.entries(kinds)) {
-    const jump = button(name, () => {
-      detailTab = name;
-      renderProjectDetail();
-    });
+    const jump = button(name, () => switchTab(name));
     jump.setAttribute("aria-pressed", String(detailTab === name));
     if (kind && kind !== "timeline") {
       const count = el("span", "", String(related.filter((r) => kind === "document" ? r.kind === kind || r.files?.length : r.kind === kind).length));
@@ -118,8 +160,6 @@ function renderProjectDetail() {
     }
     menu.append(jump);
   }
-  const active = menu.querySelector('[aria-pressed="true"]');
-  if (active) menu.scrollLeft = Math.max(0, active.offsetLeft + active.offsetWidth - menu.clientWidth);
   const kind = kinds[detailTab];
   const items = related.filter((r) => r.kind === kind);
   const heading = el("div", "detail-heading");
@@ -128,9 +168,18 @@ function renderProjectDetail() {
     const filters = el("div", "todo-filters");
     filters.id = "detail-todo-filters";
     todoFilters(filters, "detail");
-    savedFilters.forEach((value, i) => { filters.children[i].value = value; });
+    const query = el("label", "search");
+    const input = el("input");
+    input.type = "search";
+    input.placeholder = "搜索项目待办";
+    input.setAttribute("aria-label", input.placeholder);
+    input.oninput = renderTodos;
+    query.append(icon("search"), input);
+    filters.append(query);
+    filters.querySelectorAll("select, input").forEach((field, index) => { field.value = detailTodoFilters[index] || ""; });
     const host = el("div", "entry-list");
     host.id = "detail-todos";
+    if (previousStage) host.dataset.stage = previousStage;
     heading.append(filters, button("新建待办", () => editTodo(), "primary"));
     content.append(heading, host);
     renderTodos();
@@ -166,7 +215,7 @@ function renderProjectDetail() {
       content.append(card);
     }
   } else {
-    const grid = el("div", "dashboard");
+    const grid = el("div", "dashboard project-dashboard");
     const people = colleagues().map((person) => ({ person, count: related.filter((r) =>
       r.contactId === person.id || (!r.contactId && r.person === person.name)).length }))
       .filter((p) => p.count).sort((a, b) => b.count - a.count).slice(0, 5);
@@ -176,11 +225,26 @@ function renderProjectDetail() {
       for (const item of pending.slice(0, 6)) tasks.append(summaryRow(item));
     } else tasks.append(el("p", "", "暂无记录"));
     tasks.append(button("＋ 添加待办", () => editTodo(null, null, project), "primary"));
-    grid.append(tasks,
-      listPanel("待跟进反馈", related.filter(unresolved).slice(0, 6)),
-      listPanel("最近更新", related.filter((r) => types[r.kind]).slice(0, 6)),
+    const main = el("div", "stack");
+    const side = el("div", "stack");
+    const feedback = related.filter(unresolved);
+    const follow = listPanel("待跟进反馈", feedback.slice(0, 6));
+    if (pending.length > 6) tasks.append(button("全部待办", () => switchTab("待办"), "link-button"));
+    if (feedback.length > 6) follow.append(button("全部反馈", () => switchTab("反馈记录"), "link-button"));
+    if (group === "company") side.append(engineering.projectPanel(project, related));
+    main.append(tasks, follow);
+    side.append(listPanel("最近更新", related.filter((r) => types[r.kind]).slice(0, 6)),
       listPanel("常用联系人", people.map((p) => p.person)));
+    grid.append(main, side);
     content.append(grid);
+  }
+  // Measure only after filling the page. Measuring the empty container resets scroll on long lists.
+  const active = menu.querySelector('[aria-pressed="true"]');
+  if (active) {
+    const left = active.offsetLeft;
+    const right = left + active.offsetWidth;
+    menu.scrollLeft = left < previousScroll || right > previousScroll + menu.clientWidth ?
+      (left + right - menu.clientWidth) / 2 : previousScroll;
   }
 }
 

@@ -1,3 +1,5 @@
+import { initPublishing, catalog, notify, attachGame } from "./upload.js?v=1";
+
 const sample = {
   sample: true,
   name: "雾港信号",
@@ -280,6 +282,8 @@ function renderGame(game, index) {
     time.closest(".release-date").hidden = true;
   }
 
+  if (game.release) return attachGame(card, game, published.revision, applyCatalog, cards.signal);
+
   if (game.web) {
     const play = action("在线开玩", "↗", game.web);
     play.target = "_blank";
@@ -309,42 +313,78 @@ function renderGame(game, index) {
   };
 }
 
+let local = [];
+let published = {revision:"", games:[]};
+let selected = "all";
+let cards = new AbortController();
+let epoch = 0;
+let entries = [];
+const empty = element("p", "empty", "这个类型暂时没有游戏。");
+function select(filter) {
+  selected = filter;
+  for (const button of filters) button.setAttribute("aria-pressed", String(button.dataset.filter === filter));
+  let visible = 0;
+  for (const entry of entries) {
+    const matches = filter === "all" || entry[filter];
+    entry.card.hidden = !matches;
+    if (matches) visible++;
+    else entry.card.querySelectorAll("video").forEach(video => video.pause());
+  }
+  count.textContent = visible && !local.length && !published.games.length ? "示例展示" : visible + " 款作品";
+  empty.hidden = visible > 0;
+}
+function draw() {
+  cards.abort();
+  cards = new AbortController();
+  const games = [...published.games.map(game => ({...game,release:true})), ...local];
+  games.sort((a,b) => (Date.parse(b.uploadedAt) || 0) - (Date.parse(a.uploadedAt) || 0));
+  entries = (games.length ? games : [sample]).map(renderGame);
+  list.replaceChildren(...entries.map(({card}) => card),empty);
+  select(selected);
+}
+function applyCatalog(next, message, reveal = false) {
+  epoch++;
+  list.removeAttribute("aria-busy");
+  published = next;
+  if (reveal) selected = "all";
+  draw();
+  notify(message);
+  document.querySelector("#catalog-message").scrollIntoView({block:"nearest"});
+}
+async function bundled() {
+  const response = await fetch("./catalog.json", {cache:"no-cache"});
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  const games = await response.json();
+  if (!Array.isArray(games)) throw new TypeError("游戏目录应为数组");
+  return games;
+}
 async function loadCatalog() {
-  try {
-    const response = await fetch("./catalog.json", { cache: "no-cache" });
-    if (!response.ok) throw new Error("HTTP " + response.status);
-    const games = await response.json();
-    if (!Array.isArray(games)) throw new TypeError("游戏目录应为数组");
-    games.sort((a, b) => (Date.parse(b.uploadedAt) || 0) - (Date.parse(a.uploadedAt) || 0));
-    const entries = (games.length ? games : [sample]).map(renderGame);
-    const empty = element("p", "empty", "这个类型暂时没有游戏。");
-    empty.hidden = true;
-    list.append(...entries.map(({ card }) => card), empty);
-
-    function select(filter) {
-      for (const button of filters) {
-        button.setAttribute("aria-pressed", String(button.dataset.filter === filter));
-      }
-      let visible = 0;
-      for (const entry of entries) {
-        const matches = filter === "all" || entry[filter];
-        entry.card.hidden = !matches;
-        if (matches) visible++;
-        else entry.card.querySelectorAll("video").forEach((video) => video.pause());
-      }
-      count.textContent = (games.length ? visible : 0) + " 款作品";
-      empty.hidden = visible > 0;
+  const started = ++epoch;
+  notify("");
+  list.setAttribute("aria-busy","true");
+  if (!entries.length) count.textContent = "正在读取作品…";
+  // A slow publishing endpoint must not block existing bundled games.
+  let renderedBundle = false;
+  const ready = bundled().then(games => {
+    local = games;
+    if (games.length && (!entries.length || started !== epoch)) {
+      draw();
+      renderedBundle = true;
     }
-
-    for (const button of filters) {
-      button.addEventListener("click", () => select(button.dataset.filter));
-    }
-    select("all");
-  } catch (error) {
-    console.error("游戏目录加载失败", error);
-    list.append(element("p", "empty", "游戏目录暂时无法加载。请刷新页面重试。"));
-    filters.forEach((button) => { button.disabled = true; });
+  });
+  const [files, cloud] = await Promise.allSettled([ready, catalog()]);
+  if (started !== epoch) return;
+  list.removeAttribute("aria-busy");
+  if (cloud.status === "fulfilled") published = cloud.value;
+  if (!renderedBundle || published.games.length) draw();
+  // Older deployments reject the games-list action with HTTP 400.
+  // Keep the bundled catalog available while the function is being upgraded.
+  if (files.status === "fulfilled" && cloud.status === "rejected" && cloud.reason?.status === 400) {
+    return false;
+  }
+  if (cloud.status === "rejected" || files.status === "rejected") {
+    notify("部分游戏目录暂时无法加载。",loadCatalog);
   }
 }
-
-loadCatalog();
+for (const control of filters) control.onclick = () => select(control.dataset.filter);
+initPublishing(applyCatalog, loadCatalog());

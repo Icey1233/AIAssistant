@@ -38,7 +38,7 @@ async function request(action, fields, expected=200) {
   assert.equal(res.statusCode, expected, action);
   return JSON.parse(res.body);
 }
-const ctx = vm.createContext({crypto:webcrypto, TextEncoder, TextDecoder, Blob, btoa, $:()=>({}),
+const ctx = vm.createContext({localPreview:false, URLSearchParams, location:{search:""}, crypto:webcrypto, TextEncoder, TextDecoder, Blob, btoa, $:()=>({}),
   validate:items=>assert(Array.isArray(items)), storageKey:"test", source:null});
 vm.runInContext([web("resources").split("async function sealPassword")[0], web("cloud"),web("login"),
   web("migration"), "function setSession(s) { cloudSession = s; }"].join("\n"),ctx);

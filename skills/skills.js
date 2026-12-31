@@ -235,7 +235,8 @@ function render() {
   const run = ++routeID;
   document.title="Skill 库 · 猫死机";
   const id = param("skill"), folder = param("category");
-  $("#account").textContent = auth.active?"退出登录":"登录";
+  $("#account").textContent = !auth.active ? "管理登录" : auth.shared ? "退出登录" : "退出 Skill";
+  $("#account").title = auth.shared ? "同时退出工作和生活空间" : "仅限当前标签页的 Skill 管理";
   $("#account").disabled = $("#upload").disabled = !library;
   $("#folders").hidden = !auth.active || fallback;
   $("#account").hidden = fallback && !auth.active;
@@ -328,7 +329,7 @@ function startUpload() { if (auth.active || fallback) openEditor(); else login(o
 document.querySelectorAll("[data-icon]").forEach(n=>n.replaceWith(icon(n.dataset.icon)));
 if (local) {
   $("#demo").hidden=false;
-  $("#hint").textContent="仅用于本地体验。演示密码为 demo-skills-2026，请勿输入真实密码。";
+  $("#hint").textContent="仅在本标签页登录 Skill 管理。演示密码为 demo-skills-2026，请勿输入真实密码。";
   $("#password").autocomplete="off";
 }
 $("#upload").onclick=startUpload;

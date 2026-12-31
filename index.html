@@ -3,53 +3,60 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>猫死机</title>
-  <style>
-    body {
-      margin: 0;
-      background: #fff;
-      color: #222;
-      font-family: Inter, "PingFang SC", "Microsoft YaHei", sans-serif;
-    }
-
-    header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: clamp(16px, 3vw, 36px);
-    }
-
-    nav {
-      display: flex;
-      gap: 1.25rem;
-    }
-
-    header a {
-      color: #444;
-      font-size: 0.9375rem;
-      text-decoration: none;
-    }
-
-    header a:hover {
-      text-decoration: underline;
-      text-underline-offset: 0.3em;
-    }
-
-    h1 {
-      margin: 0;
-      font-size: 1.125rem;
-      font-weight: 600;
-      line-height: 1.5;
-    }
-  </style>
+  <meta name="description" content="猫死机的游戏专区、Skill 库与私人工作和生活空间。">
+  <title>猫死机 · 首页</title>
+  <link rel="stylesheet" href="./site.css?v=1">
+  <script src="./site.js?v=1" defer></script>
 </head>
-<body>
-  <header>
-    <nav aria-label="主导航">
-      <a href="./games/">游戏专区</a>
-      <a href="./projects/">项目管理</a>
-    </nav>
-    <h1>猫死机</h1>
+<body class="portal">
+  <header class="portal-header">
+    <div class="portal-width">
+      <a class="portal-brand" href="./"><span aria-hidden="true"></span>猫死机</a>
+      <nav aria-label="主导航">
+        <a href="./" aria-current="page">首页</a>
+        <a href="./games/">游戏</a>
+        <a href="./skills/">Skill</a>
+        <a href="./projects/">工作<svg class="access-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg></a>
+        <a href="./projects/?space=personal">生活<svg class="access-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg></a>
+      </nav>
+      <a data-login-link href="./projects/?next=home"><svg class="access-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg>登录</a>
+      <button data-signout type="button" hidden>退出登录</button>
+    </div>
   </header>
+  <main class="portal-width">
+    <h1 class="sr-only">猫死机空间导航</h1>
+    <section aria-labelledby="public">
+      <div class="section-line">
+        <h2 id="public">公开空间</h2>
+        <span><svg class="access-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>无需登录</span>
+      </div>
+      <div class="spaces">
+        <a class="space-link arcade" href="./games/">
+          <div class="print"><img src="./games/cover.jpg" srcset="./games/cover-480.jpg 480w, ./games/cover-1080.jpg 1080w" sizes="(max-width: 720px) calc(50vw - 25px), (max-width: 1244px) 44vw, 544px" width="1536" height="1024" alt=""></div>
+          <div class="caption"><h3>游戏专区</h3><p>在线试玩，下载独立游戏</p><svg class="enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></div>
+        </a>
+        <a class="space-link library" href="./skills/">
+          <div class="print"><img src="./skills/cover.jpg" srcset="./skills/cover-480.jpg 480w, ./skills/cover-1080.jpg 1080w" sizes="(max-width: 720px) calc(50vw - 25px), (max-width: 1244px) 44vw, 544px" width="1536" height="1024" alt=""></div>
+          <div class="caption"><h3>Skill 库</h3><p>浏览、下载公开的 AI 工作流</p><svg class="enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></div>
+        </a>
+      </div>
+    </section>
+    <section aria-labelledby="private">
+      <div class="section-line">
+        <h2 id="private">私人空间</h2>
+        <span><svg class="access-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg><span data-access>需要登录</span></span>
+      </div>
+      <div class="spaces">
+        <a class="space-link work" href="./projects/">
+          <div class="print"><img src="./projects/morning.jpg" srcset="./projects/morning-480.jpg 480w, ./projects/morning-1080.jpg 1080w" sizes="(max-width: 720px) calc(50vw - 25px), (max-width: 1244px) 44vw, 544px" width="1536" height="1024" alt=""></div>
+          <div class="caption"><h3>工作助手</h3><p>安排待办，跟进项目与工程</p><svg class="enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></div>
+        </a>
+        <a class="space-link life" href="./projects/?space=personal">
+          <div class="print"><img src="./projects/lake.jpg" srcset="./projects/lake-480.jpg 480w, ./projects/lake-1080.jpg 1080w" sizes="(max-width: 720px) calc(50vw - 25px), (max-width: 1244px) 44vw, 544px" width="1536" height="1024" alt=""></div>
+          <div class="caption"><h3>生活手帐</h3><p>日常打卡，记录饮食与生活</p><svg class="enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></div>
+        </a>
+      </div>
+    </section>
+  </main>
 </body>
 </html>

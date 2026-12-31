@@ -16,22 +16,6 @@ const lifeNavigation = [
     ["trash", "trash", "回收站"], ["settings", "device", "偏好与连接"]],
 ];
 
-function lifeMenu() {
-  const menu = el("nav", "life-menu");
-  menu.append(skillLink());
-  for (const [title, ...links] of lifeNavigation) {
-    menu.append(el("h3", "", title));
-    for (const [key, glyph, label] of links) {
-      const link = el("a", "", label);
-      link.href = "#" + key;
-      link.prepend(icon(glyph));
-      if (section === key) link.setAttribute("aria-current", "page");
-      link.onclick = () => drawer.close();
-      menu.append(link);
-    }
-  }
-  showDrawer("生活导航", menu);
-}
 
 let selectedPack = "";
 let packedDay = "";
@@ -808,7 +792,6 @@ function renderLife() {
   const tasks = plannedTasks().filter(r => pickedDay ? r.plan === day || r.due === day : taskRank(r) < 5);
   const queue = pickedDay ? [] : lifeSuggestions(plan, daySettings(day).low ? [] : tasks, chores, clock);
   const wrap = el("section", "life-home");
-  wrap.append(lookPreview(day, clock));
   if (day === today) wrap.append(homeNotices(day));
   const current = queue.find(item => item.id === lifeChoice) || queue[0];
   const lead = el("div", "life-lead");
@@ -819,7 +802,7 @@ function renderLife() {
   if (day <= today) wrap.append(checkinStrip(day));
   wrap.append(planBar(day), weekStrip());
   if (showSchedule) wrap.append(lifeSchedule(plan, day));
-  wrap.append(lifeDigest(day), lifeOverview(day, tasks, chores), lifeCapture(day));
+  wrap.append(lifeDigest(day), lookPreview(day, clock), lifeOverview(day, tasks, chores), lifeCapture(day));
   const saved = records.find(r => r.id === lifeSaved);
   if (saved) {
     const label = saved.kind === "todo" ? "已添加待办" : saved.kind === "life" ? "已加入待买" : "已保存随手记";

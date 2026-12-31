@@ -10,7 +10,7 @@ function cloudRoot(session) {
   if ((session.generation ?? 2) !== 2) throw new Error("请重新登录。");
   return "aiassistant/v2/";
 }
-const cloudEndpoint = "https://aiassistant-sts-velksvyxre.cn-beijing.fcapp.run/";
+const cloudEndpoint = localPreview ? "/api/account" : "https://aiassistant-sts-velksvyxre.cn-beijing.fcapp.run/";
 let cloudSession;
 let cloudTimer;
 let cloudStatus = "尚未登录";
@@ -249,7 +249,7 @@ async function syncSnapshots(session) {
 }
 
 async function syncCloud() {
-  if (migrationBusy || demo || !cloudSession || !ready) return;
+  if (migrationBusy || demo || localPreview || !cloudSession || !ready) return;
   if (cloudBusy) {
     cloudPending = true;
     return;
@@ -298,6 +298,8 @@ function scheduleCloudSync() {
 }
 
 function cloudPanel() {
+  if (localPreview && cloudSession) return box("本机体验", el("p", "", "数据只保存在当前浏览器，不同步到云端。"),
+    button("退出登录", signOut, "link-button"));
   if (location.protocol !== "https:") {
     const link = el("a", "link-button", "打开在线版");
     link.href = "https://icey1233.github.io/AIAssistant/projects/#settings";

@@ -16,6 +16,7 @@ const extraPages = {
   principles: { render: renderPrinciples, add: addPrinciple },
   routines: { render: renderRoutines, add: () => lifeEdit({ category: "routine" }) },
   today: { render: renderToday, add: quickCapture },
+  engineering: { render: engineering.render },
   inbox: { render: () => group === "personal" ? collection("inbox") : renderInbox(), add: quickCapture },
   calendar: { render: renderCalendar, add: () => editTodo() },
   sop: { render: renderSops, add: () => editSop() },
@@ -26,36 +27,124 @@ const extraPages = {
   settings: { render: preferences },
 };
 const navigation = [
-  ["今天", ["today", "activity", "今日工作台", "", "随手记"], ["inbox", "archive", "收件箱", "", "随手记"],
+  ["日常", ["today", "sunrise", "今日工作台", "", "随手记"], ["inbox", "archive", "收件箱", "", "随手记"],
     ["todos", "check"], ["calendar", "clock", "工作日历", "", "新建待办"], ["sop", "list", "SOP 清单", "", "新建 SOP"]],
-  ["项目", ["overview", "folder", "项目概览"], ["feedback", "list"], ["archive", "box"], ["performance", "chart"],
+  ["项目", ["overview", "folder", "项目概览"], ["engineering", "branch", "工程与资料", "查询本机 Git 工作目录、分支和项目文档。"], ["feedback", "message"], ["archive", "box"], ["performance", "chart"],
     ["knowledge", "spark", "技术知识库", "按现象、原因、解决办法和标签检索。", "记录问题"]],
   ["记录", ["logs", "document"], ["reports", "timeline"], ["stats", "chart", "统计分析"]],
-  ["资料", ["resources", "globe"], ["contacts", "person"], ["files", "folder", "附件中心"], ["trash", "archive", "回收站"], ["settings", "device", "偏好与连接"]],
+  ["资料", ["resources", "globe"], ["contacts", "person"], ["files", "folder", "附件中心"], ["trash", "trash", "回收站"], ["settings", "settings", "偏好与连接"]],
 ];
+
+function navigationLinks() {
+  return (group === "personal" ? lifeNavigation : navigation).map(([heading, ...links]) =>
+    [heading, ...links.map(([key, glyph, label]) => [key, glyph, label || sections[key][0]])]);
+}
 
 function renderNavigation() {
   const personal = group === "personal";
   const menu = $(".modules");
   menu.replaceChildren();
   menu.setAttribute("aria-label", personal ? "生活空间" : "项目工作区");
-  if (personal) {
-    const allPages = button("全部", lifeMenu, "life-menu-opener");
-    allPages.prepend(icon("grid"));
-    allPages.setAttribute("aria-label", "全部生活功能");
-    menu.append(allPages);
-  }
-  menu.append(skillLink());
   for (const [heading, ...links] of personal ? lifeNavigation : navigation) {
     menu.append(el("small", "", heading));
     for (const [key, glyph, title, hint = "", action = ""] of links) {
       if (extraPages[key] && title) sections[key] = [title, hint, action];
-      const link = el("a", "", title || sections[key][0]);
+      const link = el("a");
+      if (key === "settings" && isLocalTrial()) link.hidden = true;
       link.href = "#" + key;
-      link.prepend(icon(glyph));
+      link.append(icon(glyph), el("span", "nav-label", title || sections[key][0]));
+      if (key === "today") link.onclick = returnToday;
       menu.append(link);
     }
   }
+  const skills = skillLink();
+  skills.append(icon("external"));
+  menu.append(skills);
+  menu.scrollTop = 0;
+  const mobile = $("#mobile-nav");
+  const shortcuts = personal ? [
+    ["today", "home", "手帐"], ["todos", "check", "待办"], ["checkins", "chart", "打卡"], ["calendar", "clock", "日历"],
+  ] : [
+    ["today", "sunrise", "今天"], ["todos", "check", "待办"], ["overview", "folder", "项目"], ["engineering", "branch", "工程"],
+  ];
+  mobile.replaceChildren();
+  for (const [key, glyph, label] of shortcuts) {
+    const link = el("a", "", label);
+    link.href = "#" + key;
+    link.prepend(icon(glyph));
+    if (key === "today") link.onclick = returnToday;
+    mobile.append(link);
+  }
+  const more = button("更多", () => {
+    const grid = el("div", "life-menu");
+    for (const [heading, ...links] of navigationLinks()) {
+      grid.append(el("h3", "", heading));
+      for (const [key, glyph, text] of links) {
+        if ($('.modules a[href="#' + key + '"]').hidden) continue;
+        const link = el("a", "", text);
+        link.href = "#" + key;
+        link.prepend(icon(glyph));
+        if (section === key) link.setAttribute("aria-current", "page");
+        link.onclick = () => { drawer.close(); if (key === "today") returnToday(); };
+        grid.append(link);
+      }
+    }
+    if (!isLocalTrial()) grid.append(skillLink());
+    showDrawer(personal ? "生活导航" : "工作导航", grid);
+  });
+  more.prepend(icon("grid"));
+  mobile.append(more);
+}
+function returnToday() {
+  if (section === "today") {
+    goDay(today);
+    window.scrollTo(0, 0);
+  } else pickedDay = "";
+}
+function isLocalTrial() {
+  return typeof machineSnapshot !== "undefined";
+}
+function updateNavigation() {
+  if (protectedWorkspace && !activeLogin(cloudSession)) return;
+  $("#space-logout").hidden = !protectedWorkspace;
+  const current = $(".modules [aria-current] .nav-label");
+  const title = detailProject?.title || current?.textContent || "";
+  $("#location-title").textContent = title;
+  document.title = title + " · 猫死机" + (demo ? isLocalTrial() ? " · 本机试用" : " · 示例" : "");
+  for (const link of all("#mobile-nav a")) {
+    if (link.hash === "#" + section) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  $("#mobile-nav button").classList.toggle("selected", !$("#mobile-nav [aria-current]"));
+  $(".site-links").open = false;
+  document.documentElement.dataset.section = detailProject ? "project" : section;
+  const active = current?.parentElement;
+  if (active && active.offsetParent) {
+    const menu = $(".modules");
+    if (active.offsetTop < menu.scrollTop || active.offsetTop + active.offsetHeight > menu.scrollTop + menu.clientHeight) {
+      menu.scrollTop = active.offsetTop - menu.clientHeight / 2;
+    }
+  }
+}
+function updateNavigationCounts() {
+  const todos = $(".modules a[href='#todos']");
+  if (!todos) return;
+  const count = records.filter(item => item.kind === "todo" && !item.done).length;
+  todos.dataset.count = count ? String(count) : "";
+}
+document.addEventListener("click", (event) => {
+  if (!event.target.closest(".site-links")) $(".site-links").open = false;
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && $(".site-links").open) {
+    $(".site-links").open = false;
+    $(".site-links summary").focus();
+  }
+});
+if (!navigator.platform.includes("Mac")) $("#find kbd").textContent = "Ctrl K";
+if (isLocalTrial()) {
+  $(".site-links").hidden = true;
+  document.documentElement.classList.add("trial");
 }
 const types = {
   life: "生活",
@@ -212,6 +301,9 @@ function preview(item) {
   }
   if (item.kind === "follow") action("编辑进展", () => openEntry("follow", item));
   if (item.kind === "todo") action("编辑", () => editTodo(item));
+  if (group === "company" && ["todo", "feedback"].includes(item.kind)) {
+    action("接着做", () => engineering.open(item));
+  }
   if (item.kind === "life") action("编辑", () => lifeEdit(item));
   if (item.kind === "contact") action("编辑", () => editContact(item));
   if (item.kind === "inbox") inboxActions(item, actions);
@@ -278,26 +370,80 @@ function recycleBin() {
 function globalSearch() {
   const input = el("input");
   input.type = "search";
-  input.placeholder = group === "personal" ? "搜索物品、存放位置、清单、书名或记录" : "搜索项目、记录、同事、标签与文件名";
-  const list = el("div", "stack");
+  input.placeholder = group === "personal" ? "搜索日记、书名、物品或页面" : "搜索项目、待办、分支、文件或页面";
+  input.setAttribute("aria-label", input.placeholder);
+  input.setAttribute("aria-describedby", "search-help");
+  const notes = group === "company" ? engineering.handoffs() : [];
+  const list = el("div", "stack search-results");
+  const status = el("small", "search-summary");
+  status.setAttribute("role", "status");
+  const help = el("small", "search-keys", "↑ ↓ 选择　回车打开　Esc 关闭");
+  help.id = "search-help";
+  const bar = el("div", "search-header");
+  bar.append(status, help);
+  const pages = navigationLinks().flatMap(([, ...links]) => links)
+    .filter(([key]) => !$('.modules a[href="#' + key + '"]').hidden);
   const items = [...projects, ...records.filter((r) => types[r.kind])].sort((a,b) => b.updated - a.updated);
-  input.oninput = () => {
-    const shown = items.filter((item) => matchesQuery(item, input.value));
-    list.replaceChildren(el("small", "", "找到 " + shown.length + " 条记录"));
+  let selected;
+  function point(node) {
+    selected?.classList.remove("key-selected");
+    selected = node;
+    if (!selected) return;
+    selected.classList.add("key-selected");
+    selected.scrollIntoView({block:"nearest"});
+  }
+  function refresh() {
+    const text = input.value.trim();
+    const shown = text ? items.filter((item) => matchesQuery(item, text)) : items;
+    const shortcuts = text ? pages.filter(([, , title]) => matchesQuery({title}, text)) : [];
+    list.replaceChildren();
+    selected = null;
     let index = 0;
     function more() {
       const slice = shown.slice(index, index + 40);
       list.append(...slice.map((r) => summaryRow(r)));
       index += slice.length;
       if (index < shown.length) {
-        const next = button("加载更多", () => { next.remove(); more(); });
+        const next = button("加载更多", () => { const last = next.previousElementSibling; next.remove(); more(); point(last.nextElementSibling); });
         list.append(next);
       }
     }
     more();
+    if (group === "company" && text) engineering.searchLink(list, text, notes);
+    list.prepend(...shortcuts.map(([key, glyph, title]) => {
+      const row = button("", () => {
+        drawer.close();
+        $('.modules a[href="#' + key + '"]').click();
+      }, "page-result");
+      row.append(icon(glyph), el("strong", "", title), el("small", "", "前往页面"), icon("right"));
+      return row;
+    }));
+    status.textContent = (text ? "匹配记录 " : "最近更新 ") + shown.length + (shortcuts.length ? "　页面 " + shortcuts.length : "");
+    if (!list.childElementCount) list.append(el("p", "", text ? "没有匹配项，试试更短的关键词。" : "输入页面名称即可跳转。"));
+    list.scrollTop = 0;
+  }
+  input.oninput = refresh;
+  input.onkeydown = (event) => {
+    if (event.isComposing) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      drawer.close();
+      return;
+    }
+    if (!["ArrowDown","ArrowUp","Enter"].includes(event.key)) return;
+    const buttons = [...list.querySelectorAll("button:not(:disabled)")];
+    if (!buttons.length) return;
+    event.preventDefault();
+    if (event.key === "Enter") {
+      (selected || buttons[0]).click();
+      return;
+    }
+    const index = buttons.indexOf(selected);
+    const next = event.key === "ArrowDown" ? index + 1 : index <= 0 ? buttons.length - 1 : index - 1;
+    point(buttons[next % buttons.length]);
   };
-  input.oninput();
-  showDrawer("全局搜索", input, list);
+  refresh();
+  showDrawer(group === "personal" ? "搜索生活空间" : "搜索工作空间", input, bar, list);
   input.focus();
 }
 function quickCreate() {
@@ -319,6 +465,10 @@ function quickCreate() {
   }
   showDrawer("快速创建", grid);
 }
+$("#space-logout").onclick = () => {
+  $(".site-links").open = false;
+  signOut();
+};
 $("#find").onclick = globalSearch;
 $("#quick").onclick = quickCreate;
 document.addEventListener("keydown", (event) => {
@@ -334,4 +484,3 @@ function applyAppearance() {
   document.documentElement.classList.toggle("compact", preference("compact", false));
 }
 applyAppearance();
-load();

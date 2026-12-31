@@ -8,7 +8,14 @@ const OSS = require("ali-oss");
 const RPCClient = require("@alicloud/pop-core");
 const policy = require("./storage-policy.json");
 const { skillsAction } = require("./skills.js");
+const { gamesAction, actions: gameActions } = require("./games.js");
 const skillActions = ["skills-list", "skills-read", "skills-save"];
+const sessionActions = ["storage", ...skillActions, ...gameActions, "verify", "logout", "stage", "activate"];
+
+async function gameReply(client, input, authorized) {
+  const { statusCode, data } = await gamesAction(client, input, authorized);
+  return reply(statusCode, data);
+}
 
 async function skillReply(client, input, authorized) {
   const { statusCode, data } = await skillsAction(client, input, authorized);
@@ -128,6 +135,10 @@ async function sessionAction(client, context, input, migrated) {
   // session must never grant access to those services, migration or STS.
   if (session.scope === "skills" && input.action !== "logout" &&
       !(input.action === "verify" && input.scope === "skills")) return reply(401);
+  if (gameActions.includes(input.action)) {
+    if (session.scope !== undefined || input.generation !== generation) return reply(401);
+    return gameReply(client, input, true);
+  }
   if (input.action === "stage" || input.action === "activate") {
     if (migrated) return reply(409);
     return migrate(client, context, input, session);
@@ -200,16 +211,18 @@ exports.handler = async function (event, context) {
     const requestLimit = (request.isBase64Encoded ? 6 : 4.5) * 1024 * 1024;
     if (Buffer.byteLength(request.body) > requestLimit) return reply(413);
     input = JSON.parse(request.isBase64Encoded ? Buffer.from(request.body, "base64").toString() : request.body);
-    if (input?.action !== "skills-save" && request.body.length > 2048) return reply(400);
-    if (!["start", "login", "approve", "storage", ...skillActions, "verify", "logout", "stage", "activate"].includes(input?.action)) return reply(400);
+    const smallLimit = ["games-start", "games-publish"].includes(input?.action) ? 8192 : 2048;
+    if (!["skills-save", "games-part"].includes(input?.action) && request.body.length > smallLimit) return reply(400);
+    if (!["start", "login", "approve", ...sessionActions].includes(input?.action)) return reply(400);
   } catch {
     return reply(400);
   }
   try {
     const client = await authStorage(context);
+    if (gameActions.includes(input.action) && input.token === undefined) return await gameReply(client, input, false);
     if (skillActions.includes(input.action) && input.token === undefined) return await skillReply(client, input, false);
     const migrated = await read(client, "owner-v3");
-    if (["storage", ...skillActions, "verify", "logout", "stage", "activate"].includes(input.action)) {
+    if (sessionActions.includes(input.action)) {
       return await sessionAction(client, context, input, migrated);
     }
     return await authenticate(client, input, http.sourceIp || "unknown", migrated);

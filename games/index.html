@@ -4,42 +4,41 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="猫死机制作的独立游戏和试玩作品。">
-  <meta name="theme-color" content="#111410">
+  <meta name="theme-color" content="#faf9f5">
   <title>游戏专区 · 猫死机</title>
   <link rel="stylesheet" href="./games.css">
-  <script type="module" src="./games.js"></script>
+  <link rel="stylesheet" href="../site.css?v=1">
+  <link rel="stylesheet" href="./publish.css?v=1">
+  <script src="../site.js?v=1" defer></script>
+  <script type="module" src="./games.js?v=2"></script>
 </head>
 <body>
-  <header class="site-header">
-    <div class="shell header-inner">
-      <a class="brand" href="../">
-        <span class="brand-icon" aria-hidden="true"></span>
-        <span>猫死机</span>
-      </a>
+  <header class="portal-header">
+    <div class="portal-width">
+      <a class="portal-brand" href="../"><span aria-hidden="true"></span>猫死机</a>
       <nav aria-label="主导航">
         <a href="../">首页</a>
-        <a href="./" aria-current="page">游戏专区</a>
-        <a href="../projects/">项目管理</a>
+        <a href="../games/" aria-current="page">游戏</a>
+        <a href="../skills/">Skill</a>
+        <a href="../projects/">工作<svg class="access-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg></a>
+        <a href="../projects/?space=personal">生活<svg class="access-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg></a>
       </nav>
+      <a data-login-link href="../projects/?next=games"><svg class="access-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg>登录</a>
+      <button data-signout type="button" hidden>退出登录</button>
     </div>
   </header>
-
   <main class="shell">
     <div class="intro">
       <div class="intro-copy">
-        <h1>游戏专区<span aria-hidden="true"></span></h1>
-        <p>我制作的独立游戏和试玩作品。</p>
+        <h1>游戏专区</h1>
+        <p>公开试玩与下载</p>
       </div>
-      <div class="console-art" aria-hidden="true">
-        <span class="console-shadow"></span>
-        <span class="console-unit">
-          <span class="console-pad"></span>
-          <span class="console-screen"></span>
-          <span class="console-buttons"></span>
-        </span>
+      <div class="upload-entry">
+        <button id="upload-game" aria-describedby="upload-access" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M3 15v4q0 2 2 2h14q2 0 2-2v-4"/></svg>上传游戏</button>
+        <small id="upload-access">需登录</small>
       </div>
     </div>
-
+    <div id="catalog-message" role="status" hidden></div>
     <section aria-label="游戏目录">
       <div class="toolbar">
         <div class="filters" role="group" aria-label="按游戏类型筛选">

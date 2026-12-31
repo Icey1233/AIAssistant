@@ -4,37 +4,45 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
+  <noscript><style>body > :not(noscript) { display: none !important; }</style></noscript>
   <title>项目管理 · 猫死机</title>
   <link rel="stylesheet" href="./projects.css">
-  <script src="./projects.js?v=pack4" defer></script>
+  <script src="./projects.js?v=journal1" defer></script>
   <link rel="stylesheet" href="./records.css">
-  <script src="./records.js?v=wallet1" defer></script>
+  <script src="./records.js?v=journal1" defer></script>
   <script src="./performance.js" defer></script>
   <script src="./resources.js" defer></script>
-  <script src="./details.js" defer></script>
+  <script src="./details.js?v=journal1" defer></script>
   <script src="./contacts.js" defer></script>
-  <script src="./todos.js?v=home3" defer></script>
+  <script src="./todos.js?v=journal1" defer></script>
   <link rel="stylesheet" href="./hub.css">
-  <script src="./work.js?v=wallet1" defer></script>
-  <script src="./tools.js?v=skills2" defer></script>
+  <script src="./engineering.js?v=journal1" defer></script>
+  <script src="./work.js?v=journal1" defer></script>
+  <script src="./tools.js?v=portal1" defer></script>
   <script src="./skill-admin.js?v=skills2" defer></script>
   <script src="./backup.js" defer></script>
-  <script src="./cloud.js?v=pack4" defer></script>
-  <script src="./login.js?v=fitness2" defer></script>
+  <script src="./cloud.js?v=portal1" defer></script>
+  <script src="./login.js?v=portal1" defer></script>
   <script src="./migration.js?v=rotate1" defer></script>
-  <link rel="stylesheet" href="./login.css?v=account1">
+  <link rel="stylesheet" href="./login.css?v=portal1">
   <script>
-    if (location.protocol === "https:" && new URLSearchParams(location.search).get("demo") !== "1") {
-      document.documentElement.classList.add("login-required");
+    // Published workspaces always require a session, including old demo links.
+    const workspaceUrl = new URL(location.href);
+    const localPreview = ["127.0.0.1", "localhost"].includes(location.hostname);
+    if (location.protocol === "https:" && workspaceUrl.searchParams.has("demo")) {
+      workspaceUrl.searchParams.delete("demo");
+      history.replaceState(null, "", workspaceUrl);
     }
+    const protectedWorkspace = location.protocol !== "file:";
+    if (protectedWorkspace) document.documentElement.classList.add("login-required");
   </script>
-  <script src="./mail.js?v=rotate1" defer></script>
+  <script src="./mail.js?v=portal1" defer></script>
   <link rel="stylesheet" href="./mail.css?v=mail1">
-  <script src="./day.js?v=home3" defer></script>
+  <script src="./day.js?v=journal1" defer></script>
   <script src="./life-store.js?v=outfit3" defer></script>
   <script src="./life-adjust.js?v=home3" defer></script>
   <script src="./life-stock.js" defer></script>
-  <script src="./life.js?v=skills2" defer></script>
+  <script src="./life.js?v=journal1" defer></script>
   <script src="./life-wallet.js?v=fitness2" defer></script>
   <script src="./life-looks.js?v=outfit3" defer></script>
   <script src="./life-english.js?v=english1" defer></script>
@@ -45,10 +53,11 @@
   <script src="./life-fitness.js?v=fitness2" defer></script>
   <script src="./life-plan.js?v=fitness2" defer></script>
   <script src="./life-checkins.js?v=checkins1" defer></script>
-  <script src="./hub.js?v=skills2" defer></script>
+  <script src="./hub.js?v=journal1" defer></script>
   <link rel="stylesheet" href="./assistant.css">
   <link rel="stylesheet" href="./day.css">
-  <link rel="stylesheet" href="./life.css?v=fitness2">
+  <link rel="stylesheet" href="./engineering.css?v=journal1">
+  <link rel="stylesheet" href="./life.css?v=journal1">
   <link rel="stylesheet" href="./life-stock.css">
   <link rel="stylesheet" href="./life-reading.css">
   <link rel="stylesheet" href="./life-english.css?v=english1">
@@ -60,15 +69,22 @@
   <link rel="stylesheet" href="./life-fitness.css?v=fitness2">
   <link rel="stylesheet" href="./life-plan.css?v=home3">
   <link rel="stylesheet" href="./life-checkins.css?v=checkins1">
+  <link rel="stylesheet" href="./workspace.css?v=1">
+  <link rel="stylesheet" href="./journal.css?v=1">
+  <link rel="stylesheet" href="./portfolio.css?v=1">
+  <link rel="stylesheet" href="./task-list.css?v=1">
   <script src="./context.js?v=home3" defer></script>
   <script src="./assistant.js?v=life1" defer></script>
 </head>
 <body>
+  <noscript>请启用 JavaScript 后登录。<a href="../">返回首页</a></noscript>
   <dialog id="account-login" aria-labelledby="login-title">
     <form method="dialog">
       <div class="brand"><span class="cat" aria-hidden="true"></span>猫死机</div>
-      <h1 id="login-title">登录小助手</h1>
+      <h1 id="login-title">正在验证登录状态…</h1>
+      <p id="login-destination"></p>
       <div id="login-fields" hidden>
+        <button type="button" id="try-login" hidden>使用演示账号体验</button>
         <input type="password" id="login-password" aria-label="小助手密码" required minlength="10" maxlength="256" disabled>
         <button class="primary" type="submit" disabled>登录</button>
         <p>在这台设备上保持登录 7 天</p>
@@ -79,31 +95,44 @@
       </div>
       <p role="alert" id="login-error" hidden></p>
       <button id="login-retry" type="button" hidden>重试</button>
+      <a class="login-return" href="../"><i data-icon="left"></i>返回首页</a>
     </form>
   </dialog>
   <header class="site">
     <div class="wrap">
-      <a href="../" class="brand"><span class="cat" aria-hidden="true"></span>猫死机</a>
-      <nav aria-label="主导航">
-        <a href="../">首页</a>
-        <a href="../games/">游戏专区</a>
-        <a href="./" aria-current="page">项目管理</a>
-        <a href="../skills/" target="_blank" rel="noopener noreferrer">Skill 目录</a>
-      </nav>
-      <select id="space" aria-label="切换空间" autocomplete="off"><option value="company">工作</option><option value="personal">生活</option></select>
-      <button id="find" title="当前空间搜索" aria-label="当前空间搜索"><i data-icon="search"></i><span>搜索　⌘ K</span></button>
-      <button id="ask-assistant" aria-label="AI 小助手" title="AI 小助手" aria-haspopup="dialog"><i data-icon="spark"></i><span>AI 小助手</span></button>
-      <button id="quick" class="primary" aria-label="快速创建"><i data-icon="plus"></i><span>快速创建</span></button>
-      <button class="backup" id="backup" type="button" aria-label="数据备份" title="数据备份"><i data-icon="archive"></i>数据备份</button>
+      <div class="masthead">
+        <a href="../" class="brand" aria-label="猫死机首页"><span class="cat" aria-hidden="true"></span>猫死机</a>
+        <details class="site-links">
+          <summary aria-label="站点导航"><i data-icon="down"></i></summary>
+          <nav aria-label="站点导航">
+            <a href="../"><i data-icon="home"></i>首页</a>
+            <a href="../games/"><i data-icon="game"></i>游戏专区</a>
+            <a href="../skills/" target="_blank" rel="noopener noreferrer"><i data-icon="book"></i>Skill 目录</a>
+            <button id="space-logout" hidden>退出登录</button>
+          </nav>
+        </details>
+      </div>
+      <div class="location">
+        <select id="space" aria-label="切换空间" autocomplete="off"><option value="company">工作</option><option value="personal">生活</option></select>
+        <span id="location-title"></span>
+        <span class="workspace-lock" title="私人空间" aria-label="私人空间"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg></span>
+      </div>
+      <div class="toolbar">
+        <button id="find" title="当前空间搜索" aria-label="当前空间搜索"><i data-icon="search"></i><span>搜索</span><kbd>⌘ K</kbd></button>
+        <button id="ask-assistant" aria-label="AI 小助手" title="AI 小助手" aria-haspopup="dialog"><i data-icon="spark"></i><span>AI 小助手</span></button>
+        <button id="quick" class="primary" aria-label="快速创建" title="快速创建"><i data-icon="plus"></i><span>快速创建</span></button>
+        <button class="backup" id="backup" type="button" aria-label="数据备份" title="数据备份"><i data-icon="archive"></i></button>
+      </div>
     </div>
   </header>
+  <div id="mobile-nav" role="navigation" aria-label="快捷导航"></div>
   <main class="wrap">
     <aside class="demo-note" hidden>
-      <span>示例预览 · 修改仅在本次预览有效</span>
+      <span>示例预览 · 项目和待办刷新后重置</span>
       <a href="./">进入我的项目 <i data-icon="right"></i></a>
     </aside>
     <p id="notice" role="alert" hidden></p>
-    <div class="modules" aria-label="项目工作区"></div>
+    <div class="modules" role="navigation" aria-label="项目工作区"></div>
     <aside id="backup-note" hidden></aside>
     <div id="overview">
     <div class="heading">
@@ -308,7 +337,7 @@
     <div class="dialog-heading"><h2>截图原图</h2><button data-close aria-label="关闭"><i data-icon="close"></i></button></div>
     <img alt="反馈截图">
   </dialog>
-  <dialog id="drawer"><div class="dialog-heading"><h2>快速预览</h2><button data-close aria-label="关闭"><i data-icon="close"></i></button></div><div class="drawer-body"></div></dialog>
+  <dialog id="drawer" aria-labelledby="drawer-title"><div class="dialog-heading"><h2 id="drawer-title">快速预览</h2><button data-close aria-label="关闭"><i data-icon="close"></i></button></div><div class="drawer-body"></div></dialog>
   <dialog id="confirm" aria-labelledby="confirm-title">
     <form method="dialog">
       <h2 id="confirm-title"></h2>

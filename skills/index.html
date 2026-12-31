@@ -7,19 +7,21 @@
   <meta name="robots" content="noindex">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://aiassistant-sts-velksvyxre.cn-beijing.fcapp.run; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Skill 库 · 猫死机</title>
-  <link rel="stylesheet" href="skills.css?v=packages1">
+  <link rel="stylesheet" href="skills.css?v=print1">
   <script defer src="vendor/markdown-it.min.js"></script>
   <script defer src="skills-auth.js?v=packages1"></script>
   <script defer src="vendor/zip-native.min.js?v=packages1"></script>
   <script defer src="bundle.js?v=packages1"></script>
-  <script defer src="skills.js?v=packages1"></script>
+  <script defer src="skills.js?v=print1"></script>
   <script defer src="file-view.js?v=packages1"></script>
   <script defer src="editor.js?v=packages1"></script>
 </head>
 <body>
   <header class="site"><div class="wrap row">
-    <a href="./" class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#29263e"/><path fill="#fff" d="M8 22 9 9l8 5q3-1 6 0l8-5 1 13c1 13-25 13-24 0Z"/><path stroke="#29263e" stroke-width="2.6" stroke-linecap="round" d="M15 21v3m10-3v3"/><path fill="#ffab58" d="m20 4 1.4 3.6L25 9l-3.6 1.4L20 14l-1.4-3.6L15 9l3.6-1.4Z"/></svg>猫死机</a>
-    <span class="divider">/</span><a class="shelf" href="./">Skill 库</a>
+    <a href="../" class="brand" aria-label="猫死机首页"><span aria-hidden="true"></span>猫死机</a>
+    <nav class="public-links" aria-label="公开空间">
+      <a href="../">首页</a><a href="../games/">游戏</a><a href="./" aria-current="page">Skill</a>
+    </nav>
     <button id="account" class="quiet push" disabled>正在连接…</button>
     <button id="upload" class="primary" disabled><i data-icon="upload"></i>上传 Skill</button>
   </div></header>
@@ -28,9 +30,8 @@
     <div id="notice" role="alert" hidden></div>
     <section id="library">
       <div class="hero">
-        <div><h1>Skill 目录</h1><p>浏览、下载和分享 AI 工作流。</p>
+        <div><h1>Skill 目录</h1><p>浏览、下载 AI 工作流</p>
         <label class="search"><i data-icon="search"></i><input id="search" type="search" placeholder="搜索名称、描述或分类" aria-label="搜索 Skill"><kbd>/</kbd></label></div>
-        <img alt="" src="shelf.svg" width="380" height="214">
       </div>
       <div class="row filters">
         <nav aria-label="分类" id="categories" class="row"></nav>
@@ -44,7 +45,7 @@
   </main>
   <dialog id="login" aria-labelledby="login-title"><form>
     <div class="row"><h2 id="login-title">登录 Skill 库</h2><button type="button" data-close aria-label="关闭"><i data-icon="close"></i></button></div>
-    <p id="hint">使用小助手共享密码。仅在当前标签页登录 Skill 库。</p>
+    <p id="hint">使用站长密码。此次登录仅可在当前标签页管理 Skill，不会解锁工作和生活。</p>
     <label>密码<input id="password" type="password" required minlength="10" maxlength="256" autocomplete="current-password" autofocus></label>
     <p role="alert" class="error"></p><button class="primary" type="submit">登录并继续</button>
     <button class="quiet" id="try-local" type="button" hidden>仅在本机预览文件</button>

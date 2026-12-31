@@ -178,7 +178,7 @@ async function runMailbox(provider, action) {
 }
 
 function checkMail(force = false, providers = mailNames) {
-  if (migrationBusy || demo || !cloudSession || document.hidden || !navigator.onLine) return;
+  if (localPreview || migrationBusy || demo || !cloudSession || document.hidden || !navigator.onLine) return;
   clearTimeout(mailTimer);
   if (force) {
     for (const provider of providers) mailBlocked.delete(provider);
@@ -190,7 +190,7 @@ function checkMail(force = false, providers = mailNames) {
 
 function planMail() {
   clearTimeout(mailTimer);
-  if (migrationBusy || demo || !cloudSession || document.hidden || !navigator.onLine || mailBusy.size) return;
+  if (localPreview || migrationBusy || demo || !cloudSession || document.hidden || !navigator.onLine || mailBusy.size) return;
   const now = Date.now();
   let due = mailNext || now + mailInterval;
   for (const [provider, state] of mailboxes) {
@@ -343,7 +343,7 @@ function paintMail() {
   sync.disabled = !mailboxes.size || mailBusy.size > 0 || !navigator.onLine;
   sync.textContent = mailBusy.size ? "同步中…" : "立即同步";
   const status = $("#mail-status");
-  if (!cloudSession) {
+  if (localPreview || !cloudSession) {
     status.textContent = "登录在线版后可添加邮箱";
     if (location.protocol === "https:") {
       accounts.append(button("登录", restoreLogin, "link-button"));
