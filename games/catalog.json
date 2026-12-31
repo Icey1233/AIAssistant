@@ -1,5 +1,17 @@
 [
   {
+    "name": "你别这样",
+    "description": "凌晨四点五十五分，林先生的下巴又掉了。你伸手帮他托了回去，顺口说了句「你别这样」。趁他还像个人，想办法在五点前逃出值班室。\n\n限时 5 分钟，含惊吓与闪光。",
+    "uploadedAt": "2026-12-31T17:13:20+08:00",
+    "web": "./ni-bie-zhe-yang/",
+    "media": [
+      { "type": "image", "src": "./ni-bie-zhe-yang/screens/cover.jpg" },
+      { "type": "image", "src": "./ni-bie-zhe-yang/screens/lift.jpg", "caption": "帮林先生托住下巴" },
+      { "type": "image", "src": "./ni-bie-zhe-yang/screens/search.jpg", "caption": "翻找值班室的铁皮柜" },
+      { "type": "image", "src": "./ni-bie-zhe-yang/screens/neck.jpg", "caption": "一回头，他又歪了" }
+    ]
+  },
+  {
     "name": "提前返校",
     "description": "602 宿舍只剩一个急救包。躲开楼下的丧尸，从超市背回食物和水，把空宿舍布置成避难所。你能撑过几个雨夜？",
     "uploadedAt": "2026-12-31",

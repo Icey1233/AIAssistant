@@ -21,11 +21,12 @@ const types = {
   ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp",
   ".jpg": "image/jpeg", ".mp4": "video/mp4", ".woff2": "font/woff2",
 };
-const pages = new Set(["/", "/games/", "/games/early-return/", "/projects/", "/skills/"]);
+const pages = new Set(["/", "/games/", "/games/early-return/", "/games/ni-bie-zhe-yang/", "/projects/", "/skills/"]);
 const assets = new Set([
   ...["cover","phone","room","yard","mart","closet","cast","stuff","supplies","closet-props"]
     .map(name => "/games/early-return/art/" + name + ".webp"),
   ...["room","yard","mart"].map(name => "/games/early-return/screens/" + name + ".jpg"),
+  ...["cover","lift","search","neck"].map(name => "/games/ni-bie-zhe-yang/screens/" + name + ".jpg"),
   ...["/games/cover", "/skills/cover", "/projects/lake", "/projects/morning"].flatMap(name => [name + "-480.jpg", name + "-1080.jpg"]),
   "/site.js", "/site.css", "/games/upload.js", "/games/publish.css", "/projects/session.js", "/games/catalog.json", "/games/cover.jpg", "/skills/seed.json", "/skills/cover.jpg", "/projects/cover.jpg",
   "/games/demo/harbor.jpg", "/games/demo/station.jpg", "/games/demo/preview.mp4",
@@ -79,6 +80,10 @@ const server = http.createServer(async (req, res) => {
   if (url === "/favicon.ico") return end(204);
   if (pages.has(url + "/")) return end(302, "", { Location: url + "/" + req.url.slice(url.length) });
   const file = pages.has(url) ? url + "index.html" : url;
+  if (file === "/games/ni-bie-zhe-yang/index.html") {
+    // The offline game embeds its title font as a WOFF2 data URL.
+    res.setHeader("Content-Security-Policy", res.getHeader("Content-Security-Policy") + "; font-src 'self' data:");
+  }
   try {
     if (!await allowed(file)) return end(404);
     const resolved = path.join(root, file);
