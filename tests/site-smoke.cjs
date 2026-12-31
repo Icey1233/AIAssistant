@@ -60,7 +60,8 @@ async function checkHosted(browser) {
   assert(await publicPage.evaluate(() => window.SkillAuth.shared));
   await publicPage.click("a.brand");
   await publicPage.click(".arcade");
-  await publicPage.waitForSelector(".game .sample");
+  await publicPage.getByRole("heading",{name:"提前返校"}).waitFor();
+  await publicPage.waitForSelector('#game-list:not([aria-busy])');
   assert(await publicPage.locator("#catalog-message").isHidden());
   await publicPage.click("#upload-game");
   await publicPage.getByText(/游戏上传服务正在升级/).waitFor();
@@ -232,9 +233,24 @@ async function run() {
     await click(home,"确认下架");
     await home.waitForSelector(".pub-remove",{state:"hidden"});
     await guest.reload();
-    await guest.waitForSelector(".game .sample");
+    await guest.getByRole("heading",{name:"提前返校"}).waitFor();
     assert.equal(await guest.getByText("海边试验").count(),0);
     console.log("✓ 访客登录回跳、上传、隔离试玩、匿名手机浏览和下架");
+    await guest.click('[data-filter="web"]');
+    const campus = guest.getByRole("article", {name:"提前返校"});
+    await campus.getByRole("button", {name:"下一项"}).click();
+    await campus.getByText("2 / 4").waitFor();
+    const entry = guest.context().waitForEvent("page");
+    await campus.getByRole("link",{name:/在线开玩/}).click();
+    const game = await entry;
+    await game.waitForURL(url+"/games/early-return/");
+    await game.click("#start:enabled");
+    await game.locator("#place").getByText("602 宿舍").waitFor();
+    await game.reload();
+    await game.getByText("继续生存").click();
+    await game.waitForSelector("#hud:visible");
+    await game.close();
+    console.log("✓ 网页游戏筛选、实机截图轮播、匿名打开提前返校、进入 602 和恢复存档");
     assert.deepEqual(errors, []);
     await checkHosted(browser);
   } finally {

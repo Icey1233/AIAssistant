@@ -1,1 +1,14 @@
-[]
+[
+  {
+    "name": "提前返校",
+    "description": "602 宿舍只剩一个急救包。躲开楼下的丧尸，从超市背回食物和水，把空宿舍布置成避难所。你能撑过几个雨夜？",
+    "uploadedAt": "2026-12-31",
+    "web": "./early-return/",
+    "media": [
+      { "type": "image", "src": "./early-return/art/cover.webp" },
+      { "type": "image", "src": "./early-return/screens/room.jpg", "caption": "602 宿舍" },
+      { "type": "image", "src": "./early-return/screens/yard.jpg", "caption": "穿过雨夜的庭院" },
+      { "type": "image", "src": "./early-return/screens/mart.jpg", "caption": "校园超市" }
+    ]
+  }
+]

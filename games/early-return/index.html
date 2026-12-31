@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07131c">
+  <title>提前返校 · 602 宿舍</title>
+  <link rel="stylesheet" href="./game.css">
+  <script defer src="./world.js"></script>
+  <script defer src="./supplies.js"></script>
+  <script defer src="./objects.js"></script>
+  <script defer src="./audio.js"></script>
+  <script defer src="./scene.js"></script>
+  <script defer src="./handling.js"></script>
+  <script defer src="./tv.js"></script>
+  <script defer src="./game.js"></script>
+</head>
+<body>
+  <main id="game" class="title">
+    <div id="stage">
+      <picture id="cover">
+        <source media="(max-aspect-ratio: 4/5)" srcset="./art/phone.webp">
+        <img src="./art/cover.webp" alt="提前返校。雨夜的校园里，一群丧尸正在靠近。">
+      </picture>
+      <canvas id="view" width="1672" height="941" aria-label="俯视角校园生存游戏"></canvas>
+      <section id="menu" aria-label="提前返校">
+        <div class="choices">
+          <button id="start" class="stroke main-action" disabled>
+            <i data-icon="play"></i><span>开始生存</span>
+          </button>
+          <button class="stroke" id="guide"><i data-icon="guide"></i>操作指南</button>
+          <button class="stroke" id="restart" hidden><i data-icon="restart"></i>重新开始</button>
+        </div>
+        <p class="headphones"><i data-icon="headphones"></i><span id="advice">建议佩戴耳机</span></p>
+        <p class="best" id="best"></p>
+      </section>
+      <section id="hud" hidden aria-label="生存状态">
+        <div class="vitals">
+          <div id="life"></div>
+          <div class="energy"><i data-icon="bolt"></i><div><div id="power"></div></div></div>
+        </div>
+        <div class="mission">
+          <div class="where"><i data-icon="moon"></i><b id="night"></b><span id="place"></span></div>
+          <span id="goal"></span>
+        </div>
+        <div id="belt">
+          <div class="stock">
+            <div title="食物总份数"><i class="item" data-item="8"></i><b id="food"></b></div>
+            <div title="饮水总份数"><i class="item" data-item="9"></i><b id="water"></b></div>
+            <button id="heal" title="使用急救包 (Q)" aria-label="使用急救包">
+              <i class="item" data-item="10"></i><b id="med"></b><kbd>Q</kbd>
+            </button>
+          </div>
+          <div class="command">
+            <button id="action" class="stroke main-action"><kbd>E</kbd><span></span></button>
+            <button id="use-object" class="tool" hidden><kbd>F</kbd> <span></span></button>
+            <span id="keys"></span>
+          </div>
+          <button class="tool" id="mode"></button>
+        </div>
+        <div id="hand" hidden></div>
+        <div id="carry-tools" hidden>
+          <button class="tool" id="rotate" aria-label="旋转手里的物品">旋转 <kbd>R</kbd></button>
+          <button class="tool" id="pack">装包 <kbd>X</kbd></button>
+          <button class="tool" id="unpack">从包里取 <kbd>Z</kbd></button>
+        </div>
+        <div id="toast" role="status" hidden></div>
+      </section>
+      <nav class="controls" aria-label="游戏控制">
+        <button id="bag" hidden class="square"><i data-icon="bag"></i><span></span></button>
+        <button id="sound" class="square" title="关闭声音" aria-label="关闭声音"><i data-icon="sound"></i></button>
+        <button id="full" class="square" title="全屏" aria-label="全屏"><i data-icon="full"></i></button>
+        <button id="pause" class="square" title="暂停 (Esc)" aria-label="暂停" hidden><i data-icon="pause"></i></button>
+      </nav>
+      <section id="tv" hidden aria-label="602 宿舍的老电视">
+        <div class="tv-body">
+          <div class="tv-glass">
+            <div class="tv-snow" aria-hidden="true"></div>
+            <div id="tv-channel">
+              <div class="tv-head"><strong>哔哩哔哩</strong><span>AV 1</span></div>
+              <form id="tv-search">
+                <input id="tv-query" type="text" autocomplete="off" aria-label="B站关键词或视频链接" placeholder="搜索关键词 / 粘贴 BV 或视频链接">
+                <button type="submit">确定</button>
+              </form>
+              <div id="tv-presets" aria-label="预设频道"></div>
+              <p id="tv-message" role="status"></p>
+            </div>
+            <iframe id="tv-frame" title="哔哩哔哩电视屏幕" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin" hidden></iframe>
+          </div>
+          <div class="tv-dials">
+            <span class="tv-led" aria-hidden="true"></span>
+            <button id="tv-home" type="button" title="回到选台" aria-label="回到选台">◉</button>
+            <button id="tv-zoom" type="button" title="调整距离" aria-label="调整距离">⤢</button>
+            <button id="tv-power" type="button" title="关电视" aria-label="关电视">⏻</button>
+            <span class="tv-grille" aria-hidden="true"></span>
+          </div>
+        </div>
+        <div class="tv-caption">
+          <button id="tv-back" type="button">离开电视 <kbd>Esc</kbd></button>
+          <a id="tv-original" target="_blank" rel="noopener" hidden>在 B 站打开 ↗</a>
+        </div>
+      </section>
+    </div>
+    <dialog id="panel" aria-labelledby="heading">
+      <div class="paper">
+        <button id="close" class="square" title="关闭" aria-label="关闭"><i data-icon="close"></i></button>
+        <h2 id="heading"></h2>
+        <div id="story"></div>
+        <div id="answers"></div>
+      </div>
+    </dialog>
+  </main>
+</body>
+</html>

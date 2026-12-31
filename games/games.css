@@ -635,6 +635,18 @@ main.shell { width: min(1120px,90%); padding: 32px 0 64px; }
   }
 }
 
+@media (max-width: 480px) {
+  .thumbnails:has(> :nth-child(4):last-child) {
+    flex: 1;
+    gap: 5px;
+  }
+  .thumbnails:has(> :nth-child(4):last-child) .thumbnail {
+    flex: 1;
+    min-width: 32px;
+    max-width: 67px;
+  }
+}
+
 @media (max-width: 365px) {
   .toolbar {
     column-gap: 8px;
@@ -662,6 +674,13 @@ main.shell { width: min(1120px,90%); padding: 32px 0 64px; }
 
   .media-position {
     margin-right: 1px;
+  }
+  .gallery-bar:has(.thumbnail:nth-child(4):last-child) .media-position {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
   }
 }
 
