@@ -145,6 +145,19 @@
 .stock-row .stock-buy { grid-area: 1 / -2; gap: 4px; color: var(--accent); padding: 12px 8px; font-size: 13px; }
 .stock-row .stock-buy:hover { background: var(--soft); border-radius: 8px; }
 .stock-row .stock-buy svg { width: 14px; height: 14px; }
+.stock-row .stock-actions { grid-area: 1 / -2; display: flex; align-items: center; gap: 4px; }
+.stock-row .stock-reserve {
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: var(--pale);
+  color: var(--accent);
+  font-size: 13px;
+}
+.stock-row .stock-reserve:hover { background: var(--soft); }
+@container (max-width: 540px) {
+  .stock-row .stock-actions { flex-direction: column; padding-block: 6px; gap: 0; }
+  .stock-row .stock-actions button { min-height: 34px; padding: 5px; font-size: 12px; }
+}
 
 @container (max-width: 680px) {
   .life-stock .stock-filters .search { flex-basis: 100%; }

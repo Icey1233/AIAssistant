@@ -1,0 +1,16 @@
+.care-picker, .care-hint { min-width: 0; overflow-wrap: anywhere; }
+.care-hint { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.care-picker { padding: 10px 12px; background: var(--soft); border-radius: 10px; }
+.care-picker summary { color: var(--accent); font-size: 14px; cursor: pointer; padding: 3px 0; }
+.care-picker input[type=search] { width: 100%; margin: 10px 0 5px; }
+.care-options { max-height: min(32dvh, 270px); overflow: auto; overscroll-behavior: contain; }
+.care-options .check-field { min-height: 38px; font-size: 14px; }
+.care-preflight { display: grid; padding: 9px 14px; background: var(--pale); border-radius: 10px; margin: 8px 0 12px; overflow-wrap: anywhere; }
+.care-preflight .life-link { text-align: left; justify-content: start; white-space: normal; }
+.care-preflight small { display: block; padding: 2px 0 5px; line-height: 1.6; }
+.care-drawer .care-needed { padding-top: 12px; overflow-wrap: anywhere; }
+.care-needed > small { color: var(--muted); display: block; font-size: 13px; }
+.care-needed .stock-row { border-bottom: 1px solid var(--line); }
+.care-linked { flex-wrap: wrap; }
+.care-linked .life-name { flex: 1 1 120px; }
+.care-caution { padding: 12px; border-radius: 8px; color: var(--gold); background: var(--soft); line-height: 1.7; }

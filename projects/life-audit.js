@@ -39,7 +39,7 @@ function openSupplyAudit(area = "") {
       const notes = [next.wish ? states.wish : states[next.stockState] || "状态待设置", stockTypes[next.stockType] || "未分类型"];
       if (!next.wish) {
         notes.push(supplyModes[supplyModeOf(next)]);
-        if (isRoomConsumable(next)) notes.push(supplyCycles[supplyCycleOf(next)]);
+        if (isRoomConsumable(next)) notes.push(supplyCycleLabel(next));
       }
       const queued = lifeItems("buy").some(r=>r.stockId === item.id && !r.checked);
       if (queued) notes.push("保留原待买");
@@ -149,7 +149,7 @@ function openSupplyAudit(area = "") {
         const type = selectBox("类型 · " + item.title,[...(!item.stockType ? [["","未分类型"]] : []),...Object.entries(stockTypes)], draft.type);
         const current = stockStatus(item) ? "保持" + stockLabel(item) : "待设置";
         const state = selectBox("盘点状态 · " + item.title,[["",current],...Object.entries(states),["later","稍后处理"]],draft.state);
-        const mode = selectBox("补充方式 · " + item.title,Object.entries(supplyModes),draft.mode);
+        const mode = selectBox("补充方式 · " + item.title,supplyModeOptions(item),draft.mode);
         const cycle = selectBox("检查频率 · " + item.title,Object.entries(supplyCycles),draft.cycle);
         function adjust() {
           const consumes = type.value === "consumable";

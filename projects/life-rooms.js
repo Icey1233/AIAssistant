@@ -2,7 +2,7 @@
 
 // Room names remain compatible with the original free-text area. Merely viewing
 // a legacy area never writes a room, a purchase or a check-in to storage.
-let roomFocus = demo && localPreview && workspaceUrl.searchParams.get("room") === "kitchen" ? "厨房" : null;
+let roomFocus = demo && localPreview ? new Map([["kitchen", "厨房"], ["bathroom", "卫生间"]]).get(workspaceUrl.searchParams.get("room")) || null : null;
 let cleaningFocus = null;
 function roomCatalog() {
   const map = new Map(lifeItems("room").map(r => [r.title, r]));
@@ -245,7 +245,7 @@ function quickRestock(area) {
     list.replaceChildren();
     const q = input.value.trim().toLowerCase();
     const matches = stock.filter(r => [r.title, ...lifeRoomNames(r)].join(" ").toLowerCase().includes(q));
-    if (q && !matches.length && /[，,、。；;！!]|没了|完了?|再买|补货|缺少|不多|没有|要买/.test(q)) {
+    if (q && !matches.length && /[，,、。；;！!]|没了|完了?|再买|补货|缺少|不多|没有|要买|最后|备用/.test(q)) {
       list.append(supplySentencePreview(input, stock, pending));
       return;
     }
@@ -259,7 +259,7 @@ function quickRestock(area) {
     lifeEdit({ category: "stock", title: input.value.trim(), area });
   });
   showDrawer(area ? area + " · 物资补货" : "物资补货", input,
-    el("small", "", "可以直接说「洗洁精快没了，牛奶喝完了，垃圾袋需要再买」，核对后一次确认。"), add, list);
+    el("small", "", area === "卫生间" ? "可以输入「洗发水用了最后一瓶，厕纸只剩最后一包」，核对后一次确认。" : "可以直接说「洗洁精快没了，牛奶喝完了，垃圾袋需要再买」，核对后一次确认。"), add, list);
   input.focus();
 }
 
@@ -326,7 +326,7 @@ function roomOverview(main, data) {
   main.append(roomStats(stock, daily, weekly));
   const head = lifeHeading("房间目录", "物资补货", quickRestock);
   head.lastChild.prepend(icon("search"));
-  main.append(head);
+  main.append(head, lifeBulkTools("stock"));
   const directory = el("div", "room-directory");
   const labels = el("div", "room-labels");
   for (const text of ["房间", "常备物资", "未来添置", "今日事务", "本周大扫除"]) labels.append(el("span", "", text));
@@ -387,7 +387,9 @@ function roomDetail(main, row, pending) {
   const columns = el("div", "room-columns");
   const left = el("div"), right = el("div", "room-inventory");
   const work = roomSection("房间事务", "添加家务", () => lifeEdit({ category:"chore", area, cycle:"每日" }));
+  work.append(lifeBulkTools("chore", {area}));
   if (area === "厨房") work.append(kitchenChoreTools(area));
+  if (area === "卫生间") work.append(bathroomChoreTools(area));
   for (const [title, list, cycle] of [["今日维护", daily, "每日"], ["本周大扫除", weekly, "周末"], ["其他周期与规则", later, "每月"]]) {
     const heading = roomHeading(title, list.length);
     const add = roomLink("", "plus", () => lifeEdit({ category: "chore", area, cycle }), "life-link");
@@ -404,6 +406,7 @@ function roomDetail(main, row, pending) {
   const listTools = el("div", "room-actions supply-list-tools");
   listTools.append(roomLink("集中盘点", "check", () => openSupplyAudit(area)));
   if (countUnknown) listTools.append(el("small", "", countUnknown + " 件待确认类型或状态"));
+  listTools.prepend(lifeBulkTools("stock", {area}));
   stockList.append(listTools);
   const groups = new Map();
   for (const item of regular) {
@@ -423,6 +426,7 @@ function roomDetail(main, row, pending) {
   else wishes.append(el("p", "room-muted", "记下以后想添置的东西，决定购买时再加入待买。"));
   const review = roomSection("本周补货与检查");
   review.classList.add("supply-overview-card");
+  appendRoomPreparation(review, [...daily, ...weekly]);
   const due = consumables.filter(needsInspection);
   const boughtLater = pending.filter(p => regular.some(item => p.stockId === item.id));
   const prep = regular.map(pendingSupplyPrep).filter(Boolean);
@@ -539,6 +543,7 @@ function cleaningGroup(row, pending, expand) {
   function fill() {
     if (body.childElementCount) return;
     const work = roomSection("本周家务", "添加家务", () => lifeEdit({category:"chore", area:name, cycle:"周末"}));
+    appendRoomPreparation(work, weekly);
     if (weekly.length) work.append(...weekly.map(item => roomChoreRow(item, today)));
     else work.append(el("p", "room-muted", "本周没有到期的清洁事务。"));
     work.append(roomLink("查看房间", "home", () => openRoom(name)));

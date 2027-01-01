@@ -10,7 +10,7 @@ const lifeDayModes = ["正常上班", "加班晚归", "休息日"];
 const lifeDayTypes = [...lifeDayModes, "上班日", "次日上班", "非晚归日", "上班后的休息日"];
 const lifeTextFields = ["area", "section", "place", "note", "related", "time", "endTime", "dayType", "route", "onDay", "essential"];
 const lifeEditableFields = ["title", ...lifeTextFields, "cycle", "weekday", "weekdays", "checked", "marks", "order",
-  "supplyMode", "inspectCycle", "useFirst", "maintenanceId",
+  "supplyMode", "inspectCycle", "useFirst", "maintenanceId", "requiredStockIds", "replacementCheck",
   "areas", "skips", "inspections", "earlyMarks", "rolling", "stockType", "stockState", "wish",
   "outfit", "hair", "makeup", "makeupStyle", "supplies", "lookSlots",
   "englishType", "flexible", "minutes", "newWords", "reviewWords", "appUrl",
@@ -41,7 +41,16 @@ function validateLife(item) {
       (item.inspectCycle !== undefined && !Object.hasOwn(supplyCycles, item.inspectCycle))) {
     throw new Error("请检查补充方式和检查频率。");
   }
-  if (["checked", "wish", "rolling", "useFirst"].some(key => item[key] !== undefined && typeof item[key] !== "boolean") ||
+  if (item.requiredStockIds !== undefined && (item.category !== "chore" || !Array.isArray(item.requiredStockIds) ||
+      !item.requiredStockIds.every(id => typeof id === "string" && id.trim() === id && id) ||
+      new Set(item.requiredStockIds).size !== item.requiredStockIds.length)) {
+    throw new Error("请检查家务所需物资，不能重复关联。");
+  }
+  if (item.replacementCheck && (item.category !== "chore" || !item.maintenanceId?.trim() ||
+      (item.cycle !== "暂停" && (!item.rolling || !rollingChoreCycles.includes(item.cycle))))) {
+    throw new Error("更换检查需关联物资，并选择从上次更换起算的月度或更长周期。");
+  }
+  if (["replacementCheck", "checked", "wish", "rolling", "useFirst"].some(key => item[key] !== undefined && typeof item[key] !== "boolean") ||
       (item.order !== undefined && !Number.isFinite(item.order)) ||
       ["marks", "skips", "inspections", "earlyMarks"].some(key => item[key] !== undefined &&
         (!Array.isArray(item[key]) || !item[key].every(validDay)))) {
@@ -222,6 +231,7 @@ function lifeEdit(item = { category: "note" }) {
       data.weekdays = data.cycle === "指定多天"
         ? Array.from(daysPicker.querySelectorAll("input:checked"), input => Number(input.value)) : [];
     }
+    if (readCare) readCare(data);
     if (checked) data.checked = checked.checked;
     await lifeUpdate(item, category === "book" ? bookFieldsToValues(data) : data);
   });
@@ -230,12 +240,6 @@ function lifeEdit(item = { category: "note" }) {
   if (category === "book") field("author", "作者", "text", item.author);
   const scheduled = ["routine", "chore", "check"].includes(category);
   const readRooms = ["stock", "chore"].includes(category) && roomFields(item);
-  if (category === "chore" && (item.maintenanceId || lifeRoomNames(item).includes("厨房"))) {
-    const choices = lifeItems("stock").filter(s => !s.wish && (kitchenSupply(s) || s.id === item.maintenanceId))
-      .map(s => [s.id, [s.title, s.place].filter(Boolean).join(" · ")]);
-    if (item.maintenanceId && !choices.some(([key]) => key === item.maintenanceId)) choices.push([item.maintenanceId, "原关联物资已移出"]);
-    field("maintenanceId", "关联维护物资", [["", "无"], ...choices], item.maintenanceId, false, true);
-  }
   const readStock = ["stock", "buy"].includes(category) && stockFields(item, title);
   if (category === "stock") field("place", "存放位置", "text", item.place, false, true);
   if (category === "buy") {
@@ -296,6 +300,7 @@ function lifeEdit(item = { category: "note" }) {
       if (choices.length) field("related", "关联清单", [["", "无"], ...choices], item.related, false, true);
     }
   }
+  const readCare = category === "chore" && choreSupplyFields(item, rolling);
   if (category === "book") bookFields(item);
   else field("note", category === "rule" ? "具体怎么做" : "备注", "textarea", item.note, false, true);
   const state = { stock: "已核对", buy: "已买到" }[category];

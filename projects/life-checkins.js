@@ -94,6 +94,9 @@ function checkinButton(row, day, label) {
     return button("训练记录", () => editFitness(day), "life-link");
   }
   const cancel = label === "取消打卡";
+  if (item.replacementCheck || rule.replacementCheck) {
+    return replacementAction(item, day, rule, cancel ? day : null);
+  }
   const control = button(label, async () => {
     control.disabled = true;
     if (cancel) {
@@ -190,13 +193,14 @@ function checkinDetail(data) {
   for (const [name, rows] of periods) {
     const head = el("div", "stamp-head stamp-part");
     head.append(el("small", "", name));
-    if (rows.length > 1) {
-      const batch = button("补齐这 " + rows.length + " 项", async () => {
+    const plain = rows.filter(row => !row.rule.replacementCheck && !row.item.replacementCheck);
+    if (plain.length > 1) {
+      const batch = button("补齐这 " + plain.length + " 项", async () => {
         batch.disabled = true;
-        await completeTogether(rows.map(row => row.item), day, true);
+        await completeTogether(plain.map(row => row.item), day, true);
         batch.disabled = false;
       }, "life-link");
-      batch.setAttribute("aria-label", name + "补齐 " + rows.length + " 项");
+      batch.setAttribute("aria-label", name + "补齐 " + plain.length + " 项");
       head.append(batch);
     }
     panel.append(head, ...rows.map(row => line(row, "补卡")));

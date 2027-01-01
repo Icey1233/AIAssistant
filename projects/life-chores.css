@@ -7,3 +7,11 @@
 .night #desk .chore-row.chore-late .life-name small { color: #eeb389; }
 .chore-links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .chore-links .life-link { min-height: 36px; }
+.replacement-action { flex: none; min-height: 36px; }
+.replacement-action:disabled { opacity: .55; }
+.chore-row:has(.replacement-action) { flex-wrap: wrap; }
+.chore-row:has(.replacement-action) .life-name { flex: 1 1 120px; }
+.replacement-title, .replacement-info { min-width: 0; overflow-wrap: anywhere; }
+.replacement-info, .replacement-later small { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.replacement-later { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.replacement-later button { min-height: 38px; }

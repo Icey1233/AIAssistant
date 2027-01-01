@@ -1,7 +1,7 @@
 "use strict";
 
 // Suggestions are computed, never written by loading a page. Explicit choices
-// take precedence and records outside the kitchen keep their original cadence.
+// take precedence, including for supplies shared by several rooms.
 const supplyModes = { regular: "常备补货", demand: "按需购买", prep: "自己准备" };
 const supplyCycles = { weekly: "每周", monthly: "每月", quarterly: "每季度", manual: "使用时检查" };
 
@@ -9,11 +9,47 @@ function kitchenSupply(item) {
   return (item.areas ?? [item.area]).includes("厨房");
 }
 
+function bathroomSupply(item) {
+  return (item.areas ?? [item.area]).includes("卫生间");
+}
+
+function supplyModeOptions(item) {
+  // Keep existing choices editable even if the owner moved an item.
+  return Object.entries(supplyModes).filter(([mode]) => mode !== "prep" ||
+    !bathroomSupply(item) || supplyModeOf(item) === "prep");
+}
+
+// Number of the Saturday in the month. Match the item before the section:
+// an existing bathroom can have a single “洗浴用品 / 清洁用品” group.
+function bathroomReviewWeek(item) {
+  const name = item.title;
+  if (/洗发|护发|沐浴|身体乳|磨砂膏/.test(name)) return 1;
+  if (/洗手液|牙刷|牙膏|漱口|牙线|卸妆|洁面|洗面奶/.test(name)) return 2;
+  if (/洗衣|内衣|柔顺剂|留香珠|衣领净/.test(name)) return 3;
+  if (/洁厕|清洁剂|消毒剂|过滤网|垃圾袋/.test(name)) return 4;
+  const section = item.section || "";
+  if (/洗浴|淋浴/.test(section)) return 1;
+  if (/洗漱|口腔|个人护理/.test(section)) return 2;
+  if (/洗衣|衣物/.test(section)) return 3;
+  return 4;
+}
+
+function supplyCycleLabel(item) {
+  const cycle = supplyCycleOf(item);
+  return cycle === "monthly" && bathroomSupply(item) && !kitchenSupply(item) ?
+    "每月第" + bathroomReviewWeek(item) + "个周六" : supplyCycles[cycle];
+}
+
 function supplyTypeHint(item) {
   if (item.stockType) return item.stockType;
+  if (bathroomSupply(item)) {
+    if (/^(小垃圾袋|毛发过滤网|牙线|洁面|替换花洒过滤件|花洒滤芯|厕纸|湿厕纸|洗脸巾|卫生巾|护垫|安睡裤|洗发水|护发素|洗手液|牙膏|沐浴露|洗衣液)$/.test(item.title)) return "consumable";
+    if (/^(沐浴球|毛巾|头发毛巾|擦脚巾|脱毛仪|浴室地垫|扫把|抹布|脏衣篮子|浴袍|浴巾|擦手巾)$/.test(item.title)) return "durable";
+  }
   if (/一次性|食品|饮料|调料|冻货|食物|粮油|冰箱/.test(item.section || "") ||
-      /^(冰块|饮用水|牛奶|鸡蛋|盐|洗洁精|垃圾袋|厨房纸)$/.test(item.title)) return "consumable";
-  if (/电器|锅具|餐具|厨具/.test(item.section || "")) return "durable";
+      /^(冰块|饮用水|牛奶|鸡蛋|盐|洗洁精|垃圾袋|厨房用?纸|抽纸|湿巾|保鲜膜|保鲜袋|水槽过滤网|一次性.+|[157]号电池)$/.test(item.title)) return "consumable";
+  if (/电器|锅具|餐具|厨具/.test(item.section || "") ||
+      /^(显示器|显示屏|键盘|鼠标|鼠标垫子?|手垫|腕托|喇叭|音箱|防烫垫|隔热垫|微波炉|电饭煲|热水壶|空气炸锅)$/.test(item.title)) return "durable";
   return "";
 }
 
@@ -30,6 +66,11 @@ function supplyCycleOf(item) {
   if (item.stockType === "durable" || item.wish) return "manual";
   if (item.inspectCycle) return item.inspectCycle;
   if (supplyModeOf(item) === "demand") return "manual";
+  if (bathroomSupply(item) && !kitchenSupply(item)) {
+    if (/^(厕纸|湿厕纸|垃圾袋|洗脸巾|卫生巾|护垫|安睡裤)$/.test(item.title)) return "weekly";
+    if (/磨砂膏|消毒剂|消毒液|洗衣机清洗剂|花洒过滤件|花洒滤芯|脱毛刀片/.test(item.title)) return "manual";
+    return "monthly";
+  }
   if (!kitchenSupply(item)) return "weekly";
   if (/^(牛奶|酸奶|鸡蛋|垃圾袋|厨房用?纸|麦片|饮用水|一次性抹布|水槽过滤网)$/.test(item.title)) return "weekly";
   if (/^(钢丝球|油污净|一次性桌布)$/.test(item.title)) return "manual";
@@ -140,6 +181,15 @@ function supplyDueDate(item) {
   if (!isRoomConsumable(item) || cycle === "manual") return "";
   const last = inspectionDay(item);
   if (cycle === "weekly") return last ? addDays(lifeWeek(last).monday, 7) : lifeWeek(today).monday;
+  if (cycle === "monthly" && bathroomSupply(item) && !kitchenSupply(item)) {
+    // Anchor to the weekend, including weeks that cross a month boundary.
+    // Old, uninspected records enter on their next slot, not all at once.
+    const monday = lifeWeek(last || today).monday;
+    const start = monthStart(addDays(monday, 5));
+    const nthSaturday = first => addDays(first, 6 - new Date(first).getUTCDay() + (bathroomReviewWeek(item) - 1) * 7);
+    const slot = nthSaturday(start);
+    return !last && slot >= monday ? slot : nthSaturday(addDays(monthEnd(start), 1));
+  }
   const months = cycle === "monthly" ? 1 : 3;
   if (!last) {
     let slot = 0;
@@ -164,7 +214,9 @@ function supplyReview(item) {
 // Resolve complete clauses only, never partial matches such as 醋 in 白醋.
 // Invalid, ambiguous and repeated names must be corrected before submission.
 function supplySentences(text, stock) {
+  const reserve = "(?:只?剩下?|开始使用|开始用|用上|用到|用|启用|拿出|拆开|开封|开)?了?最后一[份瓶包支卷盒袋管块](?:备用装?)?";
   const actions = [
+    [new RegExp(reserve + "了?$|^" + reserve), "low"],
     [/快(?:要)?(?:用|吃|喝)?(?:没了?|完了?)$|即将用完$|剩不多了?$/, "low"],
     [/(?:吃|喝|用)完了?$|没有了?$|没了$|缺少$/, "empty"],
     [/(?:需要|要)?(?:再|补)?买(?:一[些点])?$|需要补货$|补货$/, "buy"]

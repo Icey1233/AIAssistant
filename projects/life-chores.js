@@ -14,7 +14,9 @@ function lastChoreDate(dates, through) {
 // Keep an early completion in the due week's list. Later weeks use its actual
 // date to calculate the next interval. A skip defers only this occurrence.
 function rollingChoreDue(item, through) {
-  const anchor = lastChoreDate([...(item.marks || []), ...(item.skips || [])], through);
+  // Inspecting an item without replacing it only clears this week's reminder.
+  const anchor = lastChoreDate(item.replacementCheck ? item.marks :
+    [...(item.marks || []), ...(item.skips || [])], through);
   if (!anchor) return item.day;
   const date = new Date(monthStart(anchor));
   date.setUTCMonth(date.getUTCMonth() + longCycles[item.cycle]);
@@ -81,7 +83,9 @@ async function toggleChoreSkip(item, day, rule = item) {
 
 function choreSkipAction(item, day, rule = item) {
   const restoring = choreSkipped(rule, day);
-  const action = button(restoring ? "撤销跳过" : "跳过本次", async () => {
+  const label = rule.replacementCheck ? (restoring ? "撤销暂缓" : "暂不更换") :
+    (restoring ? "撤销跳过" : "跳过本次");
+  const action = button(label, async () => {
     action.disabled = true;
     try {
       await toggleChoreSkip(item, day, rule);
@@ -93,6 +97,96 @@ function choreSkipAction(item, day, rule = item) {
   }, "life-link plan-action");
   action.title = action.textContent + " · " + rule.title;
   return action;
+}
+
+// Only this confirmation records a replacement. Purchases, ordinary check-ins
+// and the decision to keep using an item never change its replacement date.
+function openReplacementCheck(item, day, rule = item) {
+  requireLifeSpace();
+  const stock = lifeItems("stock").find(s => s.id === rule.maintenanceId && !s.wish);
+  const last = lastChoreDate(rule.marks, day);
+  const queued = stock && lifeItems("buy").some(s => s.stockId === stock.id && !s.checked);
+  const canBuy = day === today && stock && stock.id === item.maintenanceId && !queued &&
+    supplyModeOf(stock) === "regular";
+  let restock;
+  beginDialog("更换检查", "已更换", async data => {
+    requireLifeSpace();
+    const date = data.replacedOn;
+    if (!validDay(date) || date > today || (day !== today && date !== day)) throw new Error("请确认实际更换日期。");
+    if (lifeMarked(rule, date) || item.marks?.includes(date)) throw new Error("本周期已记录过更换，请先撤销原记录。");
+    const patch = { marks:[...(item.marks || []), date] };
+    if (choreSkipped(rule, date)) patch.skips = withoutChoreSkip(item, date, rule);
+    const changes = [roomUpdate(item, patch)];
+    if (restock?.checked && !restock.disabled && date === today) {
+      // The last spare is now in use. Unknown types can still be added
+      // manually to shopping without guessing a stock state.
+      if (stock.stockType === "consumable") {
+        const next = supplyChange(stock, { stockState:"low" });
+        const purchase = stockRelatedChange(stock, next, true);
+        changes.push(next);
+        if (purchase) changes.push(purchase);
+      } else {
+        if (records.find(s => s.id === stock.id)?.updated !== stock.updated) throw new Error("物资已变化，请重新打开检查。");
+        if (!lifeItems("buy").some(s => !s.checked && s.stockId === stock.id)) changes.push(newStockPurchase(stock));
+      }
+    }
+    await persist(changes);
+    lifeUndo = null;
+    refreshView();
+  });
+  recordFields.append(el("strong", "full replacement-title", rule.title),
+    el("small", "full replacement-info", [last ? "上次更换 " + last : "暂无更换记录",
+      stock ? stock.title + " · " + (queued ? "已在待买" : stockLabel(stock)) : "原关联物资已移出，请编辑家务重新关联"].join("　")));
+  const date = field("replacedOn", "实际更换日期", "date", day, true, true);
+  date.max = today;
+  date.readOnly = day !== today;
+  const hint = el("small", "full replacement-info");
+  if (canBuy) restock = field("restock", "用掉最后一份备用，将「" + stock.title + "」加入待买", "checkbox", false, false, true);
+  date.oninput = () => {
+    if (restock) {
+      restock.disabled = restock.parentElement.hidden = date.value !== today;
+      if (restock.disabled) restock.checked = false;
+    }
+    if (!date.validity.valid || !validDay(date.value)) {
+      hint.textContent = "请填写实际更换日期。";
+      return;
+    }
+    const next = rollingChore(rule) && rollingChoreDue({ ...rule, marks:[...(rule.marks || []),date.value] }, today);
+    hint.textContent = (next ? "下次检查 " + next + "。" : "") +
+      (date.value === today ? "确认实际更换后才重新计时。" : "补记更换不会修改当前库存。");
+  };
+  date.oninput();
+  recordFields.append(hint);
+  if (choreSlotThisWeek(rule, day) && !choreSkipped(rule, day)) {
+    const skip = button("暂不更换", async () => {
+      skip.disabled = true;
+      try {
+        await toggleChoreSkip(item, day, rule);
+        recordDialog.close("saved");
+      } catch (error) {
+        message(editorError, error.message);
+        skip.disabled = false;
+      }
+    }, "life-link");
+    const later = el("div", "full replacement-later");
+    later.append(skip, el("small", "", "本周收起，下周再检查。"));
+    recordFields.append(later);
+  }
+  recordDialog.showModal();
+}
+
+function replacementAction(item, day, rule = item, marked = roomChoreMarked(rule, day)) {
+  const control = button(marked ? "撤销更换" : "检查", () => {
+    if (!marked) return openReplacementCheck(item, day, rule);
+    lifeUndo = null;
+    return lifeUpdate(item, withoutLifeMark(item, marked))
+      .catch(error => message($("#notice"), error.message));
+  }, marked ? "life-link" : "stamp-action");
+  control.classList.add("replacement-action");
+  control.setAttribute("aria-label", control.textContent + " · " + rule.title);
+  if (marked) control.title = "撤销 " + marked + " 的更换记录，保留库存和采购";
+  control.disabled = day > today || (!marked && choreSkipped(rule, day));
+  return control;
 }
 
 // Explicitly skipped chores stay visible for undo in their own lists. The
@@ -129,15 +223,18 @@ function roomChoreRow(item, day, showRoom = false) {
   const last = lastChoreDate(item.marks, day);
   const elapsed = last && (Date.parse(day) - Date.parse(last)) / dayMs;
   const labels = [showRoom ? lifeCycleLabel(item) : lifeRepeatLabel(item), !showRoom && item.dayType, item.time];
-  if (active && skipped) labels.push("本次已跳过");
-  if (last) labels.push(elapsed ? "上次完成于 " + elapsed + " 天前" : day === today ? "今天已完成" : "当天已完成");
+  if (active && skipped) labels.push(item.replacementCheck ? "暂不更换，下周复查" : "本次已跳过");
+  if (item.replacementCheck) labels.push(last ? "上次更换 " + choreDateLabel(last, day) : "暂无更换记录");
+  else if (last) labels.push(elapsed ? "上次完成于 " + elapsed + " 天前" : day === today ? "今天已完成" : "当天已完成");
   else labels.push("暂无完成记录");
   let late = false;
   if (rollingChore(item)) {
     const next = rollingChoreDue(item, day);
     const days = (Date.parse(next) - Date.parse(day)) / dayMs;
-    late = days < 0;
-    labels.push(late ? "已超期 " + -days + " 天" : days === 0 ? "当天到期" : choreDateLabel(next, day) + " 到期");
+    late = days < 0 && !(item.replacementCheck && skipped);
+    if (item.replacementCheck) {
+      if (!skipped) labels.push(days <= 0 ? "待检查" : "下次检查 " + choreDateLabel(next, day));
+    } else labels.push(late ? "已超期 " + -days + " 天" : days === 0 ? "当天到期" : choreDateLabel(next, day) + " 到期");
   } else {
     const months = longCycles[item.cycle];
     if (months && active && !mark && !skipped) labels.push("本周到期");
@@ -152,18 +249,19 @@ function roomChoreRow(item, day, showRoom = false) {
   }
   const row = lifeRow(item, day, labels.filter(Boolean).join(" · "));
   row.classList.add("chore-row");
-  const steps = kitchenChoreSteps(item, day);
+  const steps = kitchenChoreSteps(item, day) || bathroomChoreSteps(item);
   if (steps) row.append(steps);
-  if (last) row.querySelector(".life-name").title += " · 上次完成 " + last;
+  if (last) row.querySelector(".life-name").title += (item.replacementCheck ? " · 上次更换 " : " · 上次完成 ") + last;
   if (late) row.classList.add("chore-late");
   if (skipped) row.classList.add("chore-skipped");
-  const box = row.querySelector("input");
-  if (!active || day > today) {
+  const box = row.querySelector("input, .replacement-action");
+  if (day > today || (!active && !item.replacementCheck) || item.cycle === "暂停") {
     box.remove();
     row.append(button("编辑", () => lifeEdit(item), "life-link"));
-  } else if (!mark) {
+  } else if (active && !mark) {
     box.disabled = skipped;
     row.append(choreSkipAction(item, day));
   }
+  appendChoreSupplies(row, item, day);
   return row;
 }

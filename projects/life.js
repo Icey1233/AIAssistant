@@ -60,6 +60,7 @@ function resetLifeView() {
 }
 
 function sampleLife() {
+  if (demo && localPreview && workspaceUrl.searchParams.get("room") === "bathroom") return sampleBathroom();
   return [
     {category:"room", title:"厨房", note:"演示数据 · 可试用补货、备菜和盘点，刷新后恢复示例。"},
     {category:"chore", area:"厨房", cycle:"每日", title:"厨房收尾"},
@@ -187,6 +188,7 @@ function lifeCycleLabel(item) {
 }
 
 function lifeToggle(item, day, done) {
+  if (item.replacementCheck && done) return openReplacementCheck(item, day);
   const target = choreTargetDay(item, day);
   const previous = lifeMarked(item, target);
   const patch = withoutLifeMark(item, previous);
@@ -202,7 +204,8 @@ function lifeToggle(item, day, done) {
 }
 
 function completeTogether(list, day, backfill = false) {
-  const pending = list.filter(r => backfill ? !r.marks?.includes(day) : !lifeMarked(r, day));
+  const pending = list.filter(r => !r.replacementCheck && (backfill ? !r.marks?.includes(day) : !lifeMarked(r, day)));
+  if (!pending.length) return;
   return runAction(async () => {
     requireLifeSpace();
     if (pending.some(item => records.find(r => r.id === item.id)?.updated !== item.updated)) {
@@ -256,13 +259,14 @@ function lifeRow(item, day = today, caption = "") {
       message($("#notice"), error.message);
     }
   };
-  row.append(mark);
+  if (!item.replacementCheck) row.append(mark);
   const edit = button("", () => lifeEdit(item), "life-name");
   edit.title = "编辑 " + item.title;
   edit.append(el("span", "", item.title));
   const sub = [caption, washNote(item, day, new Date().toTimeString().slice(0, 5)), item.note].filter(Boolean).join(" · ");
   if (sub) edit.append(el("small", "", sub));
   row.append(edit);
+  if (item.replacementCheck) row.append(replacementAction(item, day));
   if (item.related) row.append(button("清单", () => openPack(item.related, day), "life-link"));
   return row;
 }
@@ -415,7 +419,7 @@ function renderHouse() {
     button("全屋大扫除", () => { location.hash = "cleaning"; }, "life-link"),
     button("回到今天", () => goDay(today), "life-link"));
   heading.append(links);
-  main.append(heading);
+  main.append(heading, lifeBulkTools("chore"));
   main.append(weekStrip());
   const tabs = el("div","life-tabs");
   for (const name of ["今天","本周","全部周期"]) {
@@ -571,7 +575,8 @@ function lifeHero(day, queue, item, clock) {
     heading.append(inspect);
     const note = [washNote(item, day, clock), lifeNote(item)].filter(Boolean).join(" · ");
     if (note) caption.append(button(note, () => preview(item), "life-focus-note"));
-    const done = button("完成", async () => {
+    const done = button(item.replacementCheck ? "检查" : "完成", async () => {
+      if (item.replacementCheck) return openReplacementCheck(item, day);
       done.disabled = true;
       lifeChoice = "";
       if (item.kind === "todo") {
@@ -705,8 +710,13 @@ function lifeTimeline(day, plan, tasks, chores, current, clock) {
     const row = button("", () => {
       if (items.length === 1) return preview(item);
       const list = el("div", "stack");
-      for (const entry of items) list.append(summaryRow(entry));
-      list.append(button("完成这个时段", () => completeTogether(items, day), "primary"));
+      for (const entry of items) {
+        list.append(summaryRow(entry));
+        if (entry.replacementCheck) list.append(replacementAction(entry, day));
+      }
+      const plain = items.filter(entry => !entry.replacementCheck);
+      if (plain.length) list.append(button(plain.length === items.length ? "完成这个时段" : "完成其余 " + plain.length + " 项",
+        () => completeTogether(plain, day), "primary"));
       showDrawer(shortDay(day) + "　" + item.time, list);
     }, "life-next");
     const label = el("span", "life-next-label");

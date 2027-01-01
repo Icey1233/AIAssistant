@@ -67,7 +67,7 @@ function stockFields(item, title) {
     if (item.id && !item.stockType) types.unshift(["", "待设置"]);
     type = field("stockType", "物资类型", types, item.stockType);
     state = field("stockState", "物资状态", [], "");
-    mode = field("supplyMode", "补充方式", Object.entries(supplyModes), supplyModeOf(item));
+    mode = field("supplyMode", "补充方式", supplyModeOptions(item), supplyModeOf(item));
     cycle = field("inspectCycle", "检查频率", Object.entries(supplyCycles), supplyCycleOf(item));
     first = field("useFirst", "优先吃掉 · 排餐时提示", "checkbox", item.useFirst, false, true);
     const help = el("small", "full supply-hint");
@@ -78,18 +78,22 @@ function stockFields(item, title) {
       const extra = recordFields.querySelector(".room-picker input[type=text]")?.value.trim();
       if (extra) areas.push(extra);
       const row = { title: title.value.trim(), areas, section: recordFields.querySelector("[name=section]")?.value || item.section, stockType: type.value };
+      const bathroom = bathroomSupply(row) && !kitchenSupply(row);
+      const modes = supplyModeOptions({...row, supplyMode:item.supplyMode});
+      if (modes.length !== mode.options.length) options(mode, modes, mode.value);
       if (!modeChosen) mode.value = supplyModeOf(row);
       if (!cycleChosen) cycle.value = supplyCycleOf({ ...row, supplyMode: mode.value });
       const regular = wish.value !== "1";
       mode.disabled = mode.parentElement.hidden = !regular;
       cycle.disabled = cycle.parentElement.hidden = !regular || type.value !== "consumable";
-      first.disabled = first.parentElement.hidden = !regular || type.value !== "consumable" || state.value === "empty" ||
+      first.disabled = first.parentElement.hidden = (bathroomSupply(row) && !item.useFirst) || !regular || type.value !== "consumable" || state.value === "empty" ||
         !(item.useFirst || (kitchenSupply(row) && (!row.section ||
           /食物|食材|食品|冰箱|粮油|调料|饮料|调味|水果|蔬菜|干货|生鲜|冷冻|零食/.test(row.section))));
       help.textContent = !regular ? "想买时可主动加入待买。" :
         ({regular:"快用完或缺少时自动加入待买。", demand:"用完也可以，需要时再买，不影响配齐进度。",
           prep:"缺少时自动生成备菜待办，完成后恢复已有。"})[mode.value] +
-        (!cycle.disabled && cycle.value === "manual" ? "不列入周末检查。" : "");
+        (!cycle.disabled && cycle.value === "manual" ? "不列入周末检查。" : "") +
+        (bathroom && !cycle.disabled && cycle.value === "monthly" ? "每月第" + bathroomReviewWeek(row) + "个周六检查，可在当周提前完成。" : "");
     }
     mode.onchange = () => { modeChosen = true; suggest(); };
     cycle.onchange = () => { cycleChosen = true; suggest(); };
@@ -173,10 +177,12 @@ function lifeStock(items, category = stockView.category) {
   const roomsByItem = new Map(data.map(item => [item, lifeRoomNames(item)]));
   const areas = [...new Set([...roomsByItem.values()].flat())];
   if (!areas.includes(filter.area)) filter.area = "";
+  let scope;
   const area = selectBox("按房间筛选", [["", "全部房间"], ...areas], filter.area, (value) => {
     filter.area = value;
     filter.section = "";
     updateSections();
+    if (scope) updateScope();
     renderList();
   });
   const section = selectBox("按分组筛选", [], "", (value) => {
@@ -193,12 +199,19 @@ function lifeStock(items, category = stockView.category) {
   updateSections();
   if (areas.length) toolbar.append(area);
   toolbar.append(section);
+  function updateScope() {
+    const choices = [["", "全部物资"], ["regular", "常备物资"], ["short", "待补货"],
+      ...Object.entries(stockTypes), ["wish", "未来添置"], ["unset", "待设置"], ["due","本周待查"]];
+    if (filter.area !== "卫生间") choices.push(["first","优先吃掉"], ["prep","自己准备"]);
+    options(scope, [...choices, ["demand","按需购买"]], filter.scope);
+    filter.scope = scope.value;
+  }
   if (!buying) {
-    const scope = selectBox("按物资筛选", [["", "全部物资"], ["regular", "常备物资"], ["short", "待补货"],
-      ...Object.entries(stockTypes), ["wish", "未来添置"], ["unset", "待设置"], ["due","本周待查"], ["first","优先吃掉"], ["prep","自己准备"], ["demand","按需购买"]], filter.scope, value => {
+    scope = selectBox("按物资筛选", [], "", value => {
       filter.scope = value;
       renderList();
     });
+    updateScope();
     toolbar.append(scope);
     const only = button("只看未核对", () => {
       filter.unchecked = !filter.unchecked;
@@ -300,7 +313,7 @@ function lifeStock(items, category = stockView.category) {
     }
   }
 
-  root.append(supplySyncNotice(), header, toolbar, list);
+  root.append(supplySyncNotice(), header, lifeBulkTools(buying ? "buy" : "stock", filter), toolbar, list);
   renderList();
   return root;
 }
@@ -337,7 +350,7 @@ function stockItemRow(item, pending, openBuy, verify = false) {
   const meta = [!buying && (stockTypes[item.stockType] || "未分类型"),
     !buying && item.useFirst && "优先吃掉",
     !buying && !item.wish && supplyModeOf(item) !== "regular" && supplyModes[supplyModeOf(item)],
-    !buying && isRoomConsumable(item) && supplyCycles[supplyCycleOf(item)],
+    !buying && isRoomConsumable(item) && supplyCycleLabel(item),
     !buying && item.wish && "未来添置", (rooms.length > 1 || buying) && rooms.join("、"),
     (buying || !verify) && item.section, item.place].filter(Boolean);
   if (meta.length) info.append(el("span", "", meta.join(" · ")));
@@ -377,7 +390,15 @@ function stockItemRow(item, pending, openBuy, verify = false) {
     }, "stock-buy");
     buy.setAttribute("aria-label", item.title + " · " + buy.textContent);
     buy.prepend(icon(queued ? "check" : "plus"));
-    row.append(buy);
+    if (!queued && bathroomSupply(item) && isRoomConsumable(item) && supplyModeOf(item) === "regular" &&
+        !["low","empty"].includes(stockStatus(item))) {
+      const actions = el("div", "stock-actions");
+      const reserve = button("最后一份备用", () => save(reserve, () => lifeUpdate(item, {stockState:"low"})), "stock-reserve");
+      reserve.setAttribute("aria-label", item.title + " · 最后一份备用");
+      reserve.title = "标记为即将用完并加入待买";
+      actions.append(reserve, buy);
+      row.append(actions);
+    } else row.append(buy);
   }
   return row;
 }
