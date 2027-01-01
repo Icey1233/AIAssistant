@@ -10,6 +10,7 @@ const lifeDayModes = ["正常上班", "加班晚归", "休息日"];
 const lifeDayTypes = [...lifeDayModes, "上班日", "次日上班", "非晚归日", "上班后的休息日"];
 const lifeTextFields = ["area", "section", "place", "note", "related", "time", "endTime", "dayType", "route", "onDay", "essential"];
 const lifeEditableFields = ["title", ...lifeTextFields, "cycle", "weekday", "weekdays", "checked", "marks", "order",
+  "supplyMode", "inspectCycle", "useFirst", "maintenanceId",
   "areas", "skips", "inspections", "earlyMarks", "rolling", "stockType", "stockState", "wish",
   "outfit", "hair", "makeup", "makeupStyle", "supplies", "lookSlots",
   "englishType", "flexible", "minutes", "newWords", "reviewWords", "appUrl",
@@ -26,7 +27,7 @@ function lifeValues(row) {
 function validateLife(item) {
   if (item.group !== "personal" || typeof item.category !== "string" || !Object.hasOwn(lifeCategories, item.category) ||
       typeof item.title !== "string" || !item.title.trim()) throw new Error("请检查生活记录的归属、分类和名称。");
-  for (const key of [...lifeTextFields, "sourceKey", "stockId", "author"]) {
+  for (const key of [...lifeTextFields, "sourceKey", "stockId", "maintenanceId", "author"]) {
     if (item[key] !== undefined && typeof item[key] !== "string") throw new Error("生活记录的文字格式有误。");
   }
   if (item.areas !== undefined && (!Array.isArray(item.areas) || (item.category === "chore" && item.areas.length > 1) ||
@@ -36,7 +37,11 @@ function validateLife(item) {
       (item.stockType !== undefined && !["consumable", "durable"].includes(item.stockType)) ||
       (item.stockState !== undefined && !["ready", "low", "empty"].includes(item.stockState)) ||
       (item.stockState === "low" && item.stockType !== "consumable")) throw new Error("请检查物资类型和状态。");
-  if (["checked", "wish", "rolling"].some(key => item[key] !== undefined && typeof item[key] !== "boolean") ||
+  if ((item.supplyMode !== undefined && !Object.hasOwn(supplyModes, item.supplyMode)) ||
+      (item.inspectCycle !== undefined && !Object.hasOwn(supplyCycles, item.inspectCycle))) {
+    throw new Error("请检查补充方式和检查频率。");
+  }
+  if (["checked", "wish", "rolling", "useFirst"].some(key => item[key] !== undefined && typeof item[key] !== "boolean") ||
       (item.order !== undefined && !Number.isFinite(item.order)) ||
       ["marks", "skips", "inspections", "earlyMarks"].some(key => item[key] !== undefined &&
         (!Array.isArray(item[key]) || !item[key].every(validDay)))) {
@@ -102,7 +107,10 @@ async function lifeImport(list) {
     const data = { ...lifeValues(row), category: row.category, sourceKey };
     const item = newLifeRecord(data, id);
     batch.push(item);
-    if (item.category === "stock" && ["low", "empty"].includes(stockStatus(item))) batch.push(newStockPurchase(item));
+    if (item.category === "stock") {
+      const linked = supplyFollowUp(item);
+      if (linked) batch.push(linked);
+    }
     known.add(sourceKey);
   }
   if (batch.length) await persist(batch);
@@ -115,19 +123,20 @@ async function lifeUpdate(item, patch = {}) {
   if (item.id) {
     const current = records.find((r) => r.kind === "life" && r.id === item.id);
     if (!current || current.updated !== item.updated) throw new Error("记录已变动，请重新打开后修改。");
-    next = { ...current, ...lifeValues(patch), updated: Math.max(Date.now(), current.updated + 1) };
-    if (next.category === "stock" && next.wish) delete next.stockState;
+    next = current.category === "stock" ? supplyChange(current, patch) :
+      { ...current, ...lifeValues(patch), updated: Math.max(Date.now(), current.updated + 1) };
     validateLife(next);
-    if (next.stockId && !next.checked && records.some((other) =>
-      other.kind === "life" && other.stockId === next.stockId && other.id !== next.id && !other.checked)) {
+    if (next.category === "buy" && next.stockId && !next.checked && records.some((other) =>
+      other.kind === "life" && other.category === "buy" && other.stockId === next.stockId && other.id !== next.id && !other.checked)) {
       throw new Error("这件物品已经在待买清单里。");
     }
   } else {
     next = newLifeRecord({ ...lifeValues(item), ...lifeValues(patch), category: item.category || patch.category });
+    if (next.category === "stock" && stockStatus(next)) next = markSupplySeen(next);
   }
   // The supply and its shopping entry must be saved in one transaction.
   const linked = stockRelatedChange(item, next);
-  if (linked) validateLife(linked);
+  if (linked?.kind === "life") validateLife(linked);
   await persist(linked ? [next, linked] : [next]);
   refreshView();
   return next;
@@ -137,7 +146,7 @@ function stockStatus(item) {
   return item.wish ? "" : item.stockState || "";
 }
 
-function stockRelatedChange(previous, next) {
+function stockRelatedChange(previous, next, confirmed = false) {
   if (next.category === "stock") {
     const pending = records.find(r => r.kind === "life" && r.category === "buy" && r.stockId === next.id && !r.checked);
     if (pending) {
@@ -145,26 +154,19 @@ function stockRelatedChange(previous, next) {
       if (pending.title === previous.title && next.title !== previous.title) {
         return { ...pending, title: next.title, updated: Math.max(Date.now(), pending.updated + 1) };
       }
-    } else if (["low", "empty"].includes(stockStatus(next))) {
-      return newStockPurchase(next);
+    } else if (confirmed || !previous.id || stockStatus(previous) !== stockStatus(next) ||
+        supplyModeOf(previous) !== supplyModeOf(next)) {
+      return supplyFollowUp(next);
     }
   }
   if (next.category !== "buy" || !next.stockId || Boolean(previous.checked) === Boolean(next.checked)) return;
   const stock = records.find(r => r.kind === "life" && r.category === "stock" && r.id === next.stockId);
   if (!stock) return; // Standalone purchases, cat supplies and recycled items.
-  const updated = Math.max(Date.now(), stock.updated + 1);
   if (next.checked) {
     next.areas = lifeRoomNames(stock);
     next.area = next.areas[0] || "";
-    if (stockStatus(stock) === "ready") return;
-    next.stockRevision = updated;
-    return { ...stock, stockState: "ready", wish: false, updated };
   }
-  // Undo this purchase only if no subsequent edit has superseded its stock change.
-  const restored = next.stockRevision === stock.updated && storedRecords.find(r =>
-    r.kind === "revision" && r.revisionOf === stock.id && r.updated === next.stockRevision);
-  delete next.stockRevision;
-  if (restored) return { ...stock, stockState: restored.snapshot.stockState, wish: restored.snapshot.wish, updated };
+  return completedSupplyChange(stock, next, next.checked);
 }
 
 function newStockPurchase(stock) {
@@ -228,8 +230,14 @@ function lifeEdit(item = { category: "note" }) {
   if (category === "book") field("author", "作者", "text", item.author);
   const scheduled = ["routine", "chore", "check"].includes(category);
   const readRooms = ["stock", "chore"].includes(category) && roomFields(item);
+  if (category === "chore" && (item.maintenanceId || lifeRoomNames(item).includes("厨房"))) {
+    const choices = lifeItems("stock").filter(s => !s.wish && (kitchenSupply(s) || s.id === item.maintenanceId))
+      .map(s => [s.id, [s.title, s.place].filter(Boolean).join(" · ")]);
+    if (item.maintenanceId && !choices.some(([key]) => key === item.maintenanceId)) choices.push([item.maintenanceId, "原关联物资已移出"]);
+    field("maintenanceId", "关联维护物资", [["", "无"], ...choices], item.maintenanceId, false, true);
+  }
   const readStock = ["stock", "buy"].includes(category) && stockFields(item, title);
-  if (category === "stock") field("place", "存放位置", "text", item.place);
+  if (category === "stock") field("place", "存放位置", "text", item.place, false, true);
   if (category === "buy") {
     const linked = item.stockId && lifeItems("stock").find(r => r.id === item.stockId);
     if (linked) recordFields.append(el("p", "full", "关联物资 · " + [linked.title, ...lifeRoomNames(linked)].join(" · ")));

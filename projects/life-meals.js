@@ -195,6 +195,7 @@ function generateMeals(days) {
   const recipes = mealRecipes();
   const prefs = mealPreferences();
   const stock = mealInventory();
+  const preferred = new Set(firstKitchenFoods().map(item => item.title));
   const previous = new Map(mealRecords("plan").map(plan => [plan.id, plan]));
   const recent = new Map();
   const changes = [];
@@ -224,6 +225,9 @@ function generateMeals(days) {
             if (old?.title === recipe.title) score -= 6;
             for (const name of mealWords(recipe.ingredients)) {
               const match = stock.find(r => r.title === name && r.portions && (!r.expires || r.expires >= day));
+              // Use each preference once per draft. Unknown portions cannot
+              // satisfy an ingredient requirement or cancel a shopping suggestion.
+              if (preferred.has(name) && (match || !stock.some(r => r.title === name))) score += 6;
               if (match) score += match.expires && match.expires <= addDays(day, 2) ? 7 : 2;
             }
             return { recipe, score };
@@ -236,7 +240,10 @@ function generateMeals(days) {
       if (!plan || plan.empty || plan.external) continue;
       if (slot === "早餐") morningLeft -= plan.minutes;
       recent.set(plan.title, day);
-      if (day >= today) useMealStock(stock, plan);
+      if (day >= today) {
+        useMealStock(stock, plan);
+        for (const name of mealWords(plan.ingredients)) preferred.delete(name);
+      }
     }
   }
   return changes;
@@ -385,15 +392,34 @@ function mealCookbook(main) {
   main.append(toolbar, list);
 }
 
+function firstKitchenFoods() {
+  return lifeItems("stock").filter(item => kitchenSupply(item) && item.useFirst && !item.wish && stockStatus(item) !== "empty");
+}
+
+function showMealPriorities(main) {
+  const first = firstKitchenFoods();
+  if (!first.length) return;
+  const list = el("section", "meal-prep meal-first");
+  list.append(el("strong", "", "优先吃掉"));
+  for (const item of first) {
+    const remove = button(item.title + " ×", () => runAction(() => lifeUpdate(item, {useFirst:false})), "life-link");
+    remove.setAttribute("aria-label", "取消优先吃掉 " + item.title);
+    list.append(remove);
+  }
+  main.append(list);
+}
+
 function mealShopping(main, days) {
   const stock = mealInventory();
   const missing = new Map();
   const plans = mealRecords("plan").filter(r => r.day >= today && days.includes(r.day) && !r.empty && !r.external)
     .sort((a, b) => a.day.localeCompare(b.day));
   for (const plan of plans) useMealStock(stock, plan, missing);
-  const pending = new Set(lifeItems("buy").filter(item => !item.checked).map(item => item.title));
+  const pending = lifeItems("buy").filter(item => !item.checked);
+  const supplies = lifeItems("stock").filter(item => !item.wish && item.stockType !== "durable" && kitchenSupply(item));
+  const inCart = (name, item) => pending.some(p => p.title === name || (item && p.stockId === item.id));
   main.append(el("h2", "", shortDay(days[0]) + " 至 " + shortDay(days.at(-1))),
-    el("p", "", "按还没过去的日期汇总，每份对应一人一餐。相同名称的食材按到期顺序抵扣，实际库存可在冰箱修改。"));
+    el("p", "", "按一人一餐汇总，先抵扣冰箱里登记的可用份数。厨房已有的食材请确认够不够，不会默认补买。"));
   if (!plans.length) {
     main.append(button("先排餐", () => openMeals(days[0]), "life-link"));
     return;
@@ -401,22 +427,46 @@ function mealShopping(main, days) {
   const list = el("div", "meal-list");
   const choices = [];
   for (const [name, count] of missing) {
-    const label = el("label", "meal-stock");
-    const check = el("input");
-    check.type = "checkbox";
-    check.checked = !pending.has(name);
-    check.disabled = pending.has(name);
-    label.append(check, el("strong", "", name), el("small", "", count + " 份" + (check.disabled ? " · 已在待买" : "")));
-    list.append(label);
-    choices.push({ name, count, check });
+    const hits = supplies.filter(item => item.title.trim() === name);
+    const item = hits.length === 1 ? hits[0] : null;
+    const queued = inCart(name, item);
+    const row = el("div", "meal-stock");
+    const have = item && ["ready","low"].includes(stockStatus(item));
+    if (!queued && hits.length > 1) {
+      row.append(el("strong","",name),el("small","","多件同名物资"),
+        button("选择关联", () => lifeEdit({category:"buy", title:name, section:"食材"}), "life-link"));
+    } else if (!queued && item && supplyModeOf(item) === "prep") {
+      const task = pendingSupplyPrep(item);
+      row.append(el("strong","",name),el("small","",count + " 份 · " + (have ? "确认是否够用" : "自己准备")),
+        button(task ? "查看备菜" : "加入备菜", () => task ? preview(task) : runAction(() => queueSupplyPrep(item)), "life-link"));
+    } else {
+      const check = el("input");
+      check.type = "checkbox";
+      check.setAttribute("aria-label", "采购 " + name);
+      check.disabled = queued;
+      check.checked = !queued && (!item || stockStatus(item) === "empty");
+      const hint = queued ? "已在待买" : have ? "厨房" + stockLabel(item) + "，确认是否够用" :
+        item ? (supplyModeOf(item) === "demand" ? "按需购买" : stockLabel(item)) : "未关联物资";
+      const label = el("label", "meal-pick");
+      label.append(check, el("strong","",name), el("small","", count + " 份 · " + hint));
+      row.append(label);
+      choices.push({name, count, check, item});
+    }
+    list.append(row);
   }
   if (!missing.size) list.append(el("p", "", "冰箱里的食材够这几天用。"));
   const bar = el("div", "meal-tools");
   const add = button("加入待买", () => runAction(async () => {
     requireLifeSpace();
-    const purchases = choices.filter(c => c.check.checked && !c.check.disabled).map(({name, count}) =>
-      newLifeRecord({ category: "buy", title: name, section: "食材", checked: false,
-        note: count + " 人份 · " + shortDay(days[0]) + " 至 " + shortDay(days.at(-1)) }));
+    const purchases = choices.filter(c => c.check.checked && !c.check.disabled).map(({name, count, item}) => {
+      if (item && !lifeItems("stock").some(s => s.id === item.id && item.updated === s.updated)) throw new Error("厨房库存已变动，请重新打开采购。");
+      if (lifeItems("buy").some(p => !p.checked && (p.title === name || (item && p.stockId === item.id)))) {
+        throw new Error("待买清单已变化，请重新打开采购。");
+      }
+      const row = item ? newStockPurchase(item) : newLifeRecord({category:"buy", title:name, section:"食材", checked:false});
+      row.note = count + " 人份 · " + shortDay(days[0]) + " 至 " + shortDay(days.at(-1));
+      return row;
+    });
     if (!purchases.length) throw new Error("先选择要买的食材。");
     add.disabled = true;
     try {
@@ -465,6 +515,7 @@ function renderMeals() {
   const prefs = mealPreferences();
   tabs.append(button(prefs.servings + " 人 · 偏好", () => editMealItem("settings", prefs), "meal-settings"));
   main.append(tabs);
+  if (["餐单", "冰箱", "菜谱"].includes(mealView.tab)) showMealPriorities(main);
   const days = mealWeek(mealView.day || today);
   if (mealView.tab === "菜谱") mealCookbook(main);
   else if (mealView.tab === "冰箱") mealPantry(main);

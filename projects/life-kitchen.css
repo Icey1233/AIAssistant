@@ -1,0 +1,7 @@
+.kitchen-chores { display: flex; align-items: center; flex-wrap: wrap; gap: 0 14px; }
+.kitchen-chores small { font-size: 12px; color: var(--muted); }
+.kitchen-steps { margin: 0; padding: 0 0 0 22px; }
+.kitchen-steps li { padding: 12px 2px; border-bottom: 1px solid var(--line); line-height: 1.7; }
+.kitchen-task-title { padding: 10px 0 0; border-top: 1px solid var(--line); color: var(--accent); }
+.chore-row:has(.life-link + .life-link) { flex-wrap: wrap; }
+.chore-row:has(.life-link + .life-link) .life-name { flex: 1 1 110px; }

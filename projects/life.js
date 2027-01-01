@@ -61,6 +61,17 @@ function resetLifeView() {
 
 function sampleLife() {
   return [
+    {category:"room", title:"厨房", note:"演示数据 · 可试用补货、备菜和盘点，刷新后恢复示例。"},
+    {category:"chore", area:"厨房", cycle:"每日", title:"厨房收尾"},
+    {category:"chore", area:"厨房", cycle:"周末", title:"整理冰箱"},
+    ...["牛奶","面包","鸡蛋","肉末","冰块","香叶"].map(title => ({
+      category:"stock", title, area:"厨房", section:"食物清单", stockType:"consumable", useFirst:title === "面包",
+      stockState:"ready", place:["牛奶","鸡蛋"].includes(title) ? "冷藏区" : "",
+    })),
+    ...["洗洁精","垃圾袋","厨房纸"].map(title => ({
+      category:"stock", title, area:"厨房", section:"清洁用品", stockType:"consumable",
+    })),
+    {category:"stock",area:"厨房",title:"热水壶",section:"厨房电器",stockType:"durable",stockState:"ready"},
     {category:"routine",section:"晨光",time:"08:00",title:"散步，顺路带早餐"},
     {category:"routine",section:"傍晚",time:"18:00",title:"给阳台的植物浇水"},
     {category:"routine",section:"睡前",time:"22:30",title:"写两句日记"},

@@ -152,6 +152,8 @@ function roomChoreRow(item, day, showRoom = false) {
   }
   const row = lifeRow(item, day, labels.filter(Boolean).join(" · "));
   row.classList.add("chore-row");
+  const steps = kitchenChoreSteps(item, day);
+  if (steps) row.append(steps);
   if (last) row.querySelector(".life-name").title += " · 上次完成 " + last;
   if (late) row.classList.add("chore-late");
   if (skipped) row.classList.add("chore-skipped");

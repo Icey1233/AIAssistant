@@ -155,3 +155,23 @@
 
 .room-attention { display: flex; align-items: center; gap: 0 18px; flex-wrap: wrap; font-size: 13px; margin-bottom: 6px; }
 .room-attention .life-link { color: var(--gold); overflow-wrap: anywhere; white-space: normal; text-align: left; }
+
+.supply-list-tools, .supply-overview { margin: 10px 0; }
+#desk .room-block .supply-list-tools small, #desk .room-block .inspection-note {
+  font-size: 12px; color: var(--muted); line-height: 1.7;
+}
+.room-block .life-fold summary strong { overflow-wrap: anywhere; font-weight: 560; font-size: 15px; }
+.room-block .life-fold summary small { flex: none; }
+.supply-jump { display: flex; text-align: left; white-space: normal; overflow-wrap: anywhere; line-height: 1.7; }
+.supply-phrases { display: grid; gap: 10px; line-height: 1.65; font-size: 14px; overflow-wrap: anywhere; }
+.supply-phrases button { justify-self: start; }
+.supply-phrases small:empty { display: none; }
+.room-quick { container-type: inline-size; }
+.supply-hint { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.supply-sync { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; font-size: 13px; margin-bottom: 12px; color: var(--gold); }
+.supply-sync[hidden] { display: none; }
+@container rooms (max-width: 820px) {
+  .room-inventory { display: contents; }
+  .room-inventory .supply-overview-card { order: -1; }
+  .room-inventory .room-block + .room-block { margin-top: 0; }
+}

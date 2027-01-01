@@ -165,17 +165,28 @@ async function checkCleaning(page) {
   await open(page, "cleaning");
   const group = name => page.locator(".clean-room").filter({ has: page.locator("summary strong", { hasText: name }) });
   const kitchen = group("新厨房"), bathroom = group("卫生间");
+  // This week's state changes already inspected the shared item. The current
+  // order is still pending, so even undoing a check should not show it twice.
+  assert.equal(await page.evaluate(() => {
+    const bag = lifeItems("stock").find(x => x.title === "垃圾袋");
+    return inspectionDay(bag) === today && !needsInspection(bag);
+  }), true);
+  await page.evaluate(async () => {
+    await persist([newLifeRecord({category: "stock", area: "卫生间", areas: ["卫生间","新厨房"],
+      title: "抹布", stockType: "consumable", inspectCycle: "weekly"}, "shared-cleaning")]);
+    refreshView();
+  });
   await kitchen.locator("summary").click();
   await kitchen.getByLabel("完成 擦冰箱外壳", { exact: true }).check();
   await kitchen.getByLabel("取消完成 擦冰箱外壳", { exact: true }).waitFor();
-  assert.deepEqual(await kitchen.locator(".stock-info strong").allTextContents(), ["垃圾袋"]);
+  assert.deepEqual(await kitchen.locator(".stock-info strong").allTextContents(), ["抹布"]);
   await action(kitchen, "确认本房间消耗品已检查");
   await bathroom.locator("summary").getByText(/本周已检查/).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  assert.deepEqual(await page.evaluate(() => lifeItems("stock").filter(x => x.inspections?.length).map(x => x.title)), ["垃圾袋"]);
+  assert.deepEqual(await page.evaluate(() => lifeItems("stock").filter(x => x.inspections?.length).map(x => x.title).sort()), ["垃圾袋","抹布"].sort());
   await bathroom.locator("summary").click();
   await action(bathroom, "调整检查记录");
-  await form(page).getByLabel("垃圾袋").uncheck();
+  await form(page).getByLabel("抹布").uncheck();
   await save(page);
   await kitchen.locator("summary").getByText(/待查/).waitFor();
   await action(kitchen, "查看房间");

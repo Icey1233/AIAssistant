@@ -2,7 +2,7 @@
 
 // Room names remain compatible with the original free-text area. Merely viewing
 // a legacy area never writes a room, a purchase or a check-in to storage.
-let roomFocus = null;
+let roomFocus = demo && localPreview && workspaceUrl.searchParams.get("room") === "kitchen" ? "厨房" : null;
 let cleaningFocus = null;
 function roomCatalog() {
   const map = new Map(lifeItems("room").map(r => [r.title, r]));
@@ -182,7 +182,7 @@ function roomData() {
   for (const row of byName.values()) {
     const ids = new Set(row.chores.map(r => r.id));
     for (const [key, list] of Object.entries(plans)) row[key] = list.filter(r => ids.has(r.id));
-    row.consumables = row.stock.filter(isRoomConsumable);
+    row.consumables = row.stock.filter(supplyReview);
   }
   return { byName, stock, ...plans, pending: lifeItems("buy").filter(r => !r.checked) };
 }
@@ -196,7 +196,7 @@ function inspectionDay(item) {
 }
 
 function needsInspection(item) {
-  return inspectionDay(item) < lifeWeek(today).monday;
+  return supplyReview(item) === "due";
 }
 
 async function inspectSupplies(items) {
@@ -207,12 +207,12 @@ async function inspectSupplies(items) {
 }
 
 function supplySummary(stock) {
-  const base = stock.filter(r => !r.wish);
+  const base = stock.filter(r => !r.wish && supplyModeOf(r) !== "demand");
   const count = status => base.filter(r => stockStatus(r) === status).length;
   const low = count("low"), empty = count("empty"), ready = count("ready");
   const unknown = base.length - low - empty - ready;
   const hints = [empty && empty + " 件缺少", low && low + " 件快用完", unknown && unknown + " 件待设置"].filter(Boolean);
-  return { low, empty, unknown, wishes: stock.length - base.length,
+  return { low, empty, unknown, wishes: stock.filter(item => item.wish).length,
     caption: hints.join(" · ") || (base.length ? "已配齐" : "尚无常备物资"),
     ratio: base.length ? (ready + low) + " / " + base.length : "—" };
 }
@@ -231,19 +231,24 @@ function roomLink(label, glyph, action, style = "life-link") {
   return link;
 }
 
-function quickRestock() {
+function quickRestock(area) {
+  if (typeof area !== "string") area = "";
   requireLifeSpace();
   const input = el("input");
   input.type = "search";
   input.placeholder = "输入物资或房间名";
   input.setAttribute("aria-label", input.placeholder);
   const list = el("div", "life-rooms room-quick");
-  const stock = lifeItems("stock").filter(r => !r.wish).sort((a,b) => b.updated - a.updated);
+  const stock = lifeItems("stock").filter(r => !r.wish && (!area || lifeRoomNames(r).includes(area))).sort((a,b) => b.updated - a.updated);
   const pending = lifeItems("buy").filter(r => !r.checked);
   function show() {
     list.replaceChildren();
     const q = input.value.trim().toLowerCase();
     const matches = stock.filter(r => [r.title, ...lifeRoomNames(r)].join(" ").toLowerCase().includes(q));
+    if (q && !matches.length && /[，,、。；;！!]|没了|完了?|再买|补货|缺少|不多|没有|要买/.test(q)) {
+      list.append(supplySentencePreview(input, stock, pending));
+      return;
+    }
     for (const item of matches) list.append(stockItemRow(item, pending, () => { drawer.close(); openShopping(); }));
     if (!matches.length) list.append(el("p", "", "没有匹配的常备物资。"));
   }
@@ -251,9 +256,10 @@ function quickRestock() {
   show();
   const add = roomLink("添加物资", "plus", () => {
     drawer.close();
-    lifeEdit({ category: "stock", title: input.value.trim() });
+    lifeEdit({ category: "stock", title: input.value.trim(), area });
   });
-  showDrawer("物资补货", input, add, list);
+  showDrawer(area ? area + " · 物资补货" : "物资补货", input,
+    el("small", "", "可以直接说「洗洁精快没了，牛奶喝完了，垃圾袋需要再买」，核对后一次确认。"), add, list);
   input.focus();
 }
 
@@ -379,8 +385,9 @@ function roomDetail(main, row, pending) {
   if (area) tools.prepend(roomLink("编辑房间", "pencil", () => editRoom(room)));
   main.append(back, roomTitle(area || "未分房间", area ? room.note : "点名称编辑，在表单中选择所属房间。", tools));
   const columns = el("div", "room-columns");
-  const left = el("div"), right = el("div");
+  const left = el("div"), right = el("div", "room-inventory");
   const work = roomSection("房间事务", "添加家务", () => lifeEdit({ category:"chore", area, cycle:"每日" }));
+  if (area === "厨房") work.append(kitchenChoreTools(area));
   for (const [title, list, cycle] of [["今日维护", daily, "每日"], ["本周大扫除", weekly, "周末"], ["其他周期与规则", later, "每月"]]) {
     const heading = roomHeading(title, list.length);
     const add = roomLink("", "plus", () => lifeEdit({ category: "chore", area, cycle }), "life-link");
@@ -391,28 +398,68 @@ function roomDetail(main, row, pending) {
     else work.append(el("p", "room-muted", cycle === "每月" ? "长期维护、其他日期和暂停的家务会列在这里。" : "暂无安排"));
   }
   left.append(work);
-  const stockList = roomSection("常备物资", "添加物资", () => lifeEdit({ category:"stock", area }));
-  if (consumables.length) {
-    const checked = consumables.length - consumables.filter(needsInspection).length;
-    const go = roomLink("本周消耗品已检查 " + checked + " / " + consumables.length, "check", () => openCleaning(area));
-    stockList.append(go);
+  const stockList = roomSection("物资档案", "添加物资", () => lifeEdit({ category:"stock", area }));
+  const regular = stock.filter(item => !item.wish);
+  const countUnknown = regular.filter(item => !item.stockType || !stockStatus(item)).length;
+  const listTools = el("div", "room-actions supply-list-tools");
+  listTools.append(roomLink("集中盘点", "check", () => openSupplyAudit(area)));
+  if (countUnknown) listTools.append(el("small", "", countUnknown + " 件待确认类型或状态"));
+  stockList.append(listTools);
+  const groups = new Map();
+  for (const item of regular) {
+    const name = item.section || stockTypes[item.stockType] || "未分组";
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(item);
   }
-  for (const [key, label] of [["consumable","消耗品"], ["durable","耐用品"], [undefined,"待设置"]]) {
-    const group = stock.filter(item => !item.wish && item.stockType === key);
-    if (!group.length) continue;
-    stockList.append(roomHeading(label, group.length));
-    if (!key) stockList.append(el("p", "room-muted", "点物品名称选择类型和当前状态。原来的核对记录仍保留在物品库。"));
-    stockList.append(...group.map(item => stockItemRow(item, pending, openShopping)));
+  for (const [name, items] of groups) {
+    const rows = items.map(item => stockItemRow(item, pending, openShopping));
+    if (regular.length > 8) stockList.append(lifeGroup("supplies-" + area + "-" + name, name, rows));
+    else stockList.append(roomHeading(name, items.length), ...rows);
   }
   if (!stock.some(item => !item.wish)) stockList.append(el("p", "room-muted", "添加常用物资，遇到同名物品可直接关联。"));
   const wishes = roomSection("未来添置", "添加心愿", () => lifeEdit({ category:"stock", area, wish:true, stockType:"durable" }));
   const future = stock.filter(item => item.wish);
   if (future.length) wishes.append(...future.map(item => stockItemRow(item, pending, openShopping)));
   else wishes.append(el("p", "room-muted", "记下以后想添置的东西，决定购买时再加入待买。"));
-  right.append(stockList, wishes);
+  const review = roomSection("本周补货与检查");
+  review.classList.add("supply-overview-card");
+  const due = consumables.filter(needsInspection);
+  const boughtLater = pending.filter(p => regular.some(item => p.stockId === item.id));
+  const prep = regular.map(pendingSupplyPrep).filter(Boolean);
+  const first = regular.filter(item => item.useFirst && stockStatus(item) !== "empty");
+  const links = el("div", "room-actions supply-overview");
+  links.append(roomLink("物资补货", "plus", () => quickRestock(area), "primary"),
+    roomLink(due.length ? "待查 " + due.length + " 件" : "本周无需再查", "check", () => openCleaning(area)));
+  review.append(links);
+  if (due.length) {
+    const names = due.slice(0, 4).map(r => r.title).join("、");
+    review.append(el("p", "room-muted", "到期检查 · " + names + (due.length > 4 ? " 等" : "")));
+  }
+  if (boughtLater.length) {
+    const buy = button("已在待买 · " + boughtLater.map(r => r.title).join("、"), () => {
+      openShopping();
+      stockView.buy.area = area;
+    }, "life-link supply-jump");
+    review.append(buy);
+  }
+  for (const task of prep) {
+    const line = el("div", "life-line");
+    const check = el("input");
+    check.type = "checkbox";
+    check.setAttribute("aria-label", "完成 " + task.title);
+    check.onchange = () => { check.disabled = true; changeTodo(task, "已完成"); };
+    line.append(check, button(task.title, () => editTodo(task), "life-name"), el("small", "", "备菜待办"));
+    review.append(line);
+  }
+  if (first.length) review.append(button("优先吃掉 · " + first.map(r => r.title).join("、"), () => openMeals(), "life-link supply-jump"));
+  if (!due.length && !boughtLater.length && !prep.length && !first.length) {
+    review.append(el("p", "room-muted", countUnknown ? "有空时可以分组盘点，未确认的物资不会自动加入待买。" : "暂无到期检查或补货安排。"));
+  }
+  right.append(review, stockList, wishes);
   columns.append(left, right);
   main.append(roomStats(stock, daily, weekly, [stockList, wishes, ...work.querySelectorAll(".room-subhead")]));
-  const short = stock.filter(item => ["low", "empty"].includes(stockStatus(item)));
+  const short = regular.filter(item => supplyModeOf(item) !== "demand" &&
+    ["low", "empty"].includes(stockStatus(item)) && !pendingSupplyPrep(item) && !pending.some(p => p.stockId === item.id));
   const late = [...work.querySelectorAll(".chore-late:not(.chore-skipped) .life-name")];
   if (short.length || late.length) {
     const attention = el("div", "room-attention");
@@ -421,7 +468,7 @@ function roomDetail(main, row, pending) {
     for (const item of late) attention.append(button(item.firstChild.textContent + " · 已超期", () => item.scrollIntoView({block:"center"}), "life-link"));
     main.append(attention);
   }
-  main.append(el("p", "room-edit-tip", "点上方数字跳到清单，点名称编辑。"), columns);
+  main.append(el("p", "room-edit-tip", "点名称可编辑，按需物资不计入配齐进度。"), columns);
 }
 
 function renderRooms() {
@@ -433,6 +480,7 @@ function renderRooms() {
     roomFocus = null;
     roomOverview(main, data);
   }
+  main.prepend(supplySyncNotice());
   results.replaceChildren(main);
 }
 
@@ -443,7 +491,7 @@ function openCleaning(name) {
 }
 
 function inspectionCaption(consumables) {
-  if (!consumables.length) return "无消耗品";
+  if (!consumables.length) return "本周无需检查";
   const left = consumables.filter(needsInspection);
   const last = consumables.map(inspectionDay).sort()[0];
   return left.length ? "待查 " + left.length + " 件 · " + (last ? "上次 " + shortDay(last) : "未全部检查") :
@@ -498,13 +546,14 @@ function cleaningGroup(row, pending, expand) {
       lifeEdit({category:"stock", area:name, stockType:"consumable"}));
     const left = consumables.filter(needsInspection);
     if (consumables.length) {
-      for (const item of consumables) {
-        const line = stockItemRow(item, pending, openShopping);
-        if (!needsInspection(item)) {
-          const label = el("small", "inspection-checked", "本周已查");
-          line.querySelector(".stock-info").append(label);
-        }
-        check.append(line);
+      const byPlace = new Map();
+      for (const item of left) {
+        const place = item.place || item.section || "其他";
+        if (!byPlace.has(place)) byPlace.set(place, []);
+        byPlace.get(place).push(item);
+      }
+      for (const [place, items] of byPlace) {
+        check.append(roomHeading(place, items.length), ...items.map(item => stockItemRow(item, pending, openShopping)));
       }
       const controls = el("div", "room-actions");
       if (left.length) {
@@ -513,12 +562,16 @@ function cleaningGroup(row, pending, expand) {
           runAction(() => inspectSupplies(left)).finally(() => { confirm.disabled = false; });
         }, "primary");
         controls.append(confirm);
+        if (left.some(item => !stockStatus(item))) {
+          check.append(el("small", "inspection-note", "确认检查只记录日期，不会把待设置改为已有。可在集中盘点里批量确认库存。"));
+          controls.append(button("集中盘点", () => openSupplyAudit(name), "life-link"));
+        }
       } else controls.append(el("strong", "", "本周已检查"));
       if (left.length < consumables.length) {
         controls.append(button("调整检查记录", () => inspectionEditor(consumables), "life-link"));
       }
       check.append(controls);
-    } else check.append(el("p", "room-muted", "仅检查常备消耗品，耐用品和未来添置无需检查。"));
+    } else check.append(el("p", "room-muted", "本周没有到期的消耗品。已在待买或备菜的物资无需重复检查。"));
     body.append(work, check);
   }
   details.addEventListener("toggle", () => { if (details.open) fill(); });
@@ -533,7 +586,7 @@ function renderCleaning() {
   const main = el("section", "life-rooms");
   const list = data.weekly;
   const {done, skipped, left} = choreSummary(list);
-  const stock = data.stock.filter(isRoomConsumable);
+  const stock = data.stock.filter(supplyReview);
   const checked = stock.length - stock.filter(needsInspection).length;
   main.append(roomTitle("全屋大扫除", shortDay(monday) + " 至 " + shortDay(addDays(monday, 6)),
     roomLink("我的家", "home", () => openRoom(null)), roomLink("家务轮值", "list", () => { houseFilter = "本周"; pickedDay = ""; location.hash = "house"; }),
@@ -550,7 +603,8 @@ function renderCleaning() {
     if (cleaningFocus === row.room.title) target = details;
     main.append(details);
   }
-  main.append(el("p", "life-foot", "每周从周一开始。清洁和检查分别记录，已提前做过的家务无需重复。"));
+  main.append(el("p", "life-foot", "只列出本周到期且还没处理的消耗品。平时记录用量变化或买到后，本周免查。"));
+  main.prepend(supplySyncNotice());
   results.replaceChildren(main);
   cleaningFocus = null;
   target?.scrollIntoView({ block: "start" });

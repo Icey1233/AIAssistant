@@ -250,6 +250,16 @@ async function saveTodo(item, old, batch = []) {
       batch.push({ ...common, kind: "logs", origin: item.origin, id: crypto.randomUUID(), include: true });
     }
   }
+  if (item.prepStockId && item.group === "personal" && old && item.done !== old.done) {
+    requireLifeSpace();
+    if (records.find(r => r.id === item.id)?.updated !== old.updated) throw new Error("备菜待办已更新，请重新打开。");
+    const stock = lifeItems("stock").find(r => r.id === item.prepStockId);
+    if (stock && !stock.wish && supplyModeOf(stock) === "prep") {
+      if (!item.done && pendingSupplyPrep(stock)) throw new Error("这件物资还有另一条待办，不能重复恢复。");
+      const change = completedSupplyChange(stock, item, item.done);
+      if (change) batch.push(change);
+    }
+  }
   await persist([item, ...batch]);
 }
 

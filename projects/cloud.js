@@ -20,6 +20,24 @@ let cloudPending = false;
 function setCloudStatus(text) {
   cloudStatus = text;
   if ($("#cloud-status")) $("#cloud-status").textContent = text;
+  document.querySelectorAll(".supply-sync").forEach(updateSupplySync);
+}
+
+function updateSupplySync(node) {
+  const paused = cloudStatus.startsWith("同步暂停");
+  node.hidden = !cloudSession || localPreview || demo || !(paused || cloudStatus === "有更新待合并");
+  node.replaceChildren();
+  if (!node.hidden) {
+    node.append(el("span", "", paused ? "设备同步暂停，当前显示本机记录。" : "当前显示本机记录，还有更新待合并。"),
+      button("立即同步", syncCloud, "life-link"));
+  }
+}
+
+function supplySyncNotice() {
+  const notice = el("div", "supply-sync");
+  notice.setAttribute("role", "status");
+  updateSupplySync(notice);
+  return notice;
 }
 
 async function loadCloudSdk() {
@@ -30,7 +48,10 @@ async function loadCloudSdk() {
     script.integrity = "sha384-wkcXnNQLFkOtrDi6JOFLswEPpuqr+znte252ydJZTaSay9CxGZtK3fMAoMgyeKcO";
     script.crossOrigin = "anonymous";
     script.onload = resolve;
-    script.onerror = () => reject(new Error("阿里云 SDK 加载失败，请检查网络后重试。"));
+    script.onerror = () => {
+      script.remove();
+      reject(Object.assign(new Error("同步组件未加载，请检查网络连接。"), { transient: true }));
+    };
     document.head.append(script);
   });
 }
@@ -254,6 +275,7 @@ async function syncCloud() {
     cloudPending = true;
     return;
   }
+  clearTimeout(cloudTimer);
   cloudBusy = true;
   cloudPending = false;
   const session = cloudSession;
@@ -267,11 +289,24 @@ async function syncCloud() {
     };
     if (navigator.locks) await navigator.locks.request(storageKey + ".cloud", sync);
     else await sync();
-    if (session === cloudSession) setCloudStatus(cloudPending ? "有更新待合并" : "已同步 · " + new Date().toLocaleTimeString());
+    if (session === cloudSession) {
+      session.syncFailures = 0;
+      setCloudStatus(cloudPending ? "有更新待合并" : "已同步 · " + new Date().toLocaleTimeString());
+    }
   } catch (error) {
     if (session === cloudSession) {
       session.client = null;
-      setCloudStatus("同步暂停 · " + cloudError(error));
+      const retry = transientSyncError(error);
+      setCloudStatus("同步暂停 · " + cloudError(error) + (retry ? " 页面保持打开时会自动重试。" : ""));
+      // Reconnect even if the network never sent an "online" event. Do not
+      // repeat authentication, validation or permissions failures.
+      if (retry && !cloudPending) {
+        session.syncFailures = Math.min((session.syncFailures || 0) + 1, 6);
+        clearTimeout(cloudTimer);
+        cloudTimer = setTimeout(() => {
+          if (!document.hidden && activeLogin(session)) syncCloud();
+        }, Math.min(300000, 10000 * 2 ** (session.syncFailures - 1)));
+      }
       if (typeof packRequest !== "undefined" && packRequest && group === "personal" && section === "packing") renderPacking();
     }
   } finally {
@@ -280,7 +315,15 @@ async function syncCloud() {
   }
 }
 
+function transientSyncError(error) {
+  if (error.status && error.status > 0) return [408, 429, 500, 502, 503, 504].includes(error.status);
+  return Boolean(error.transient || error.name === "TimeoutError" || error.code === "RequestTimeout" ||
+    error.status === 0 || error.status === -1 || (error instanceof TypeError && /fetch|network|load failed/i.test(error.message)));
+}
+
 function cloudError(error) {
+  if (error.transient) return error.message;
+  if (transientSyncError(error)) return error.status > 0 ? "同步服务暂不可用。" : "暂时无法连接同步服务。";
   if (error.code === "PublicEndpointForbidden") return "当前账号需要绑定 OSS 自定义域名。";
   if (error.code || error.status || error instanceof TypeError || error instanceof SyntaxError || error.name === "TimeoutError") {
     return "请检查网络、签发地址、跨域和目录权限，再点立即同步。";

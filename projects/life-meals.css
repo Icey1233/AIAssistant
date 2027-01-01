@@ -87,3 +87,7 @@ label.meal-stock { cursor: pointer; }
   .meal-page .life-tabs { gap: 3px; }
   .meal-page .life-tabs button { padding-inline: 6px; min-height: 38px; }
 }
+.meal-first, .meal-pick { display: flex; gap: 6px 12px; flex-wrap: wrap; align-items: center; }
+.meal-pick { flex: 1; cursor: pointer; min-width: 0; min-height: 34px; }
+.meal-first .life-link { background: var(--surface); padding: 5px 12px; border-radius: 16px; white-space: normal; }
+.meal-first strong { margin: 0; }

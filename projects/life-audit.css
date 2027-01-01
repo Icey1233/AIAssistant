@@ -1,0 +1,25 @@
+#record-dialog:has(.supply-audit) { width: min(940px, calc(100% - 24px)); }
+.supply-audit { min-width: 0; container-type: inline-size; font-size: 14px; overflow-wrap: anywhere; }
+.supply-audit p { color: var(--muted); line-height: 1.7; }
+.audit-filters, .audit-line { display: grid; gap: 8px; align-items: center; }
+.audit-filters { grid-template-columns: repeat(4,minmax(0,1fr)); margin: 14px 0 6px; }
+.audit-tools { display: flex; flex-wrap: wrap; gap: 0 16px; align-items: center; }
+.supply-audit .life-link { min-height: 40px; color: var(--accent); }
+.audit-list h3 { padding: 9px 10px; margin: 14px 0 2px; background: var(--soft); border-radius: 7px; font-size: 14px; color: var(--accent); }
+.audit-line { grid-template-columns: minmax(0,1.55fr) repeat(4,minmax(0,1fr)); border-bottom: 1px solid var(--line); padding: 10px 4px; }
+.audit-line:has(:checked) { background: var(--pale); }
+#record-fields .audit-line label { display: grid; grid-template-columns: 22px minmax(0,1fr); gap: 4px; align-items: center; cursor: pointer; margin: 0; }
+#record-fields .audit-line input { width: 17px; height: 17px; min-height: 0; margin: 0; accent-color: var(--accent); }
+.audit-line small { grid-column: 2; font-size: 12px; color: var(--muted); }
+#record-fields .supply-audit :is(select,input[type=search]) { min-width: 0; width: 100%; padding: 7px; font-size: 14px; text-overflow: ellipsis; }
+.audit-preview { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding-block: 12px; border-top: 1px solid var(--line); }
+.audit-preview small { font-size: 13px; }
+@container (max-width: 700px) {
+  .audit-line, .audit-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .audit-line label { grid-column: 1 / -1; }
+  .audit-line { padding: 12px 4px; }
+  .audit-tools { gap: 0 12px; }
+  #record-fields .supply-audit input[type=search] { font-size: 16px; }
+}
+.audit-list h3 { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 3px 9px; }
+.audit-list h3 button.life-link { font-size: 13px; min-height: 28px; }
