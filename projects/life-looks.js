@@ -116,7 +116,7 @@ function lookPicker(supplies) {
     }
     const query = search.value.trim().toLowerCase();
     const matches = stock.filter(s => !selected.has(s.id) &&
-      [s.title, s.section, s.area, s.place].join(" ").toLowerCase().includes(query));
+      [s.title, s.section, lifeRoomNames(s).join("、"), s.place].join(" ").toLowerCase().includes(query));
     options.replaceChildren();
     for (const s of matches.slice(0, limit)) {
       const pick = button(s.title, () => {
@@ -125,7 +125,7 @@ function lookPicker(supplies) {
         limit = 20;
         paint();
       });
-      const detail = [s.section, s.area, s.place].filter(Boolean).join(" · ");
+      const detail = [s.section, lifeRoomNames(s).join("、"), s.place].filter(Boolean).join(" · ");
       if (detail) pick.append(el("small", "", detail));
       options.append(pick);
     }
@@ -373,7 +373,7 @@ function lookProducts(supplies) {
     container.after(chooser);
     function filter() {
       const query = search.value.trim().toLowerCase();
-      const found = stock.filter(s => [s.title, s.section, s.place, s.area].join(" ").toLowerCase().includes(query));
+      const found = stock.filter(s => [s.title, s.section, s.place, lifeRoomNames(s).join("、")].join(" ").toLowerCase().includes(query));
       const preferred = found.filter(s => lookMatches(s, slot));
       const others = found.filter(s => !lookMatches(s, slot));
       options.replaceChildren();
@@ -386,7 +386,7 @@ function lookProducts(supplies) {
             paint();
             close();
           });
-          const detail = [item.section, item.area, item.place].filter(Boolean).join(" · ");
+          const detail = [item.section, lifeRoomNames(item).join("、"), item.place].filter(Boolean).join(" · ");
           if (detail) pick.append(el("small", "", detail));
           options.append(pick);
         }

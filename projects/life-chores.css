@@ -1,0 +1,9 @@
+.chore-row { min-width: 0; }
+.chore-row .life-name { grid-template-columns: minmax(0, 1fr); }
+.chore-row > .life-link { flex: none; min-height: 36px; }
+.chore-row.chore-skipped input { cursor: default; opacity: .4; }
+.chore-row.chore-skipped .life-name { color: var(--muted); }
+#desk .chore-row.chore-late .life-name small { color: #a14e28; }
+.night #desk .chore-row.chore-late .life-name small { color: #eeb389; }
+.chore-links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.chore-links .life-link { min-height: 36px; }

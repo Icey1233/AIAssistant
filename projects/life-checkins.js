@@ -21,7 +21,7 @@ function openCheckins(day, view = "day") {
 }
 
 // Each revision contains the state immediately before an edit. Use the first
-// edit after the selected day for its schedule, but always read live marks.
+// edit after the selected day for its schedule, but always read live marks and skips.
 function checkinHistory() {
   const edits = new Map();
   for (const entry of storedRecords) {
@@ -58,7 +58,7 @@ function checkinDay(day, history, clock, items) {
     }
     if (item.day > day && !marked) continue;
     const prior = history?.get(item.id)?.find(edit => edit.day > day);
-    const rule = prior ? { ...prior.snapshot, marks: item.marks } : item;
+    const rule = prior ? { ...prior.snapshot, marks: item.marks, earlyMarks: item.earlyMarks, skips: item.skips } : item;
     pairs.push({ item, rule });
   }
   const rules = pairs.map(row => row.rule);
@@ -69,7 +69,13 @@ function checkinDay(day, history, clock, items) {
     const done = mark === day || item.marks?.includes(day);
     const dueTime = rule.endTime || rule.time;
     if (!scheduledToday(rule, day, settings, rules)) {
-      if (done) result.extra.push(row);
+      // Count work done early on its actual date, including a weekday before
+      // a scheduled weekend. Other unscheduled marks remain extra check-ins.
+      if (done) {
+        if (rule.category === "chore" && roomChoreMarked(rule, day) === day && choreSlotThisWeek(rule, day)) result.done.push(row);
+        else result.extra.push(row);
+      }
+      else if (rule.skips?.includes(day) && choreSkipped(rule, day)) result.skipped.push(row);
       continue;
     }
     if (done) result.done.push(row);
@@ -93,7 +99,7 @@ function checkinButton(row, day, label) {
     if (cancel) {
       lifeUndo = null;
       // Remove only this date even when the repeat rule changed later.
-      await lifeUpdate(item, { marks: item.marks.filter(date => date !== day) })
+      await lifeUpdate(item, withoutLifeMark(item, day))
         .catch(error => message($("#notice"), error.message));
     } else await completeTogether([item], day, true);
     control.disabled = false;
@@ -164,9 +170,9 @@ function checkinDetail(data) {
     const label = el("span", "plan-text", rule.title);
     if (rule.note) label.append(el("small", "", rule.note));
     element.append(el("time", "", rule.time || "随时"), label);
-    if (action === "恢复") element.append(planAction(rule, day, true));
+    if (action === "恢复") element.append(planAction(rule, day, true, row.item));
     else element.append(checkinButton(row, day, action));
-    if (action === "补卡" && rule.route !== "gym") element.append(planAction(rule, day));
+    if (action === "补卡" && rule.route !== "gym") element.append(planAction(rule, day, false, row.item));
     return element;
   }
   panel.append(el("h3", "", "待补卡 " + missed.length + "　·　已打卡 " + done.length));

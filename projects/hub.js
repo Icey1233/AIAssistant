@@ -7,6 +7,8 @@ const extraPages = {
   cats: { render: renderCats, add: () => editCat() },
   fitness: { render: renderFitness, add: () => editFitnessTask(fitnessDate || pickedDay || today) },
   house: { render: renderHouse, add: () => lifeEdit({ category: "chore" }) },
+  rooms: { render: renderRooms },
+  cleaning: { render: renderCleaning },
   pantry: { render: renderPantry },
   packing: { render: renderPacking, add: () => lifeEdit({ category: "check" }) },
   wallet: { render: renderWallet, add: () => editWalletCard() },
@@ -54,6 +56,7 @@ function renderNavigation() {
       link.href = "#" + key;
       link.append(icon(glyph), el("span", "nav-label", title || sections[key][0]));
       if (key === "today") link.onclick = returnToday;
+      if (key === "rooms") link.onclick = () => openRoom(null);
       menu.append(link);
     }
   }
@@ -85,7 +88,7 @@ function renderNavigation() {
         link.href = "#" + key;
         link.prepend(icon(glyph));
         if (section === key) link.setAttribute("aria-current", "page");
-        link.onclick = () => { drawer.close(); if (key === "today") returnToday(); };
+        link.onclick = () => { drawer.close(); if (key === "today") returnToday(); if (key === "rooms") openRoom(null); };
         grid.append(link);
       }
     }
@@ -194,7 +197,7 @@ function searchable(item) {
   const fields = ["title", "text", "name", "role", "phone", "description", "tags", "person", "projectName", "day",
     "type", "category", "basis", "at", "state", "version", "cause", "result", "next", "blocker", "step", "notes",
     "url", "platform", "device", "scene", "note", "channel", "hash", "unity", "sdk", "checklist", "packages",
-    "area", "place", "section", "time", "cycle", "marks", "author"];
+    "area", "areas", "place", "section", "time", "cycle", "marks", "author"];
   return [...fields.map((key) => item[key]), item.completion?.text, ...(item.completion?.urls || []),
     ...(item.files || []).map((f) => f.name),
     ...(item.links || []).map((p) => p.title), ...Object.keys(item.metrics || {})].join(" ").toLowerCase();
@@ -207,7 +210,7 @@ function summaryRow(item, action = () => preview(item)) {
   const row = button("", action, "summary-row");
   row.title = headingOf(item);
   const label = item.kind === "todo" ? item.priority + " · " + todoState(item) : types[item.kind] || "项目";
-  const meta = item.kind === "life" ? [item.area, item.section, item.place, item.time].filter(Boolean) :
+  const meta = item.kind === "life" ? [lifeRoomNames(item).join("、"), item.section, item.place, item.time].filter(Boolean) :
     [item.due || item.day || item.end || item.start, item.projectId && projectLabel(item), item.tags].filter(Boolean);
   row.append(el("span", "pill", item.kind === "life" ? lifeCategories[item.category] : label), el("strong", "", headingOf(item)), el("small", "", meta.join(" · ")), icon("right"));
   return row;
@@ -259,6 +262,7 @@ function infoBlock(item, editable = false) {
   }
   for (const [key, label] of Object.entries(labels)) {
     let value = item[key];
+    if (key === "area" && item.kind === "life") value = lifeRoomNames(item).join("、");
     if (value == null || value === "" || (Array.isArray(value) && !value.length)) continue;
     if (key === "inherit") value = value ? "是" : "否";
     if (item.kind === "life" && key === "category") value = lifeCategories[value];
@@ -304,6 +308,7 @@ function preview(item) {
   if (group === "company" && ["todo", "feedback"].includes(item.kind)) {
     action("接着做", () => engineering.open(item));
   }
+  if (item.kind === "life" && item.category === "room") action("进入房间", () => openRoom(item.title));
   if (item.kind === "life") action("编辑", () => lifeEdit(item));
   if (item.kind === "contact") action("编辑", () => editContact(item));
   if (item.kind === "inbox") inboxActions(item, actions);
@@ -333,6 +338,7 @@ function preview(item) {
   }
 }
 async function trash(item) {
+  if (item.kind === "life" && item.category === "room") return removeRoom(item);
   if (!await ask("移至回收站？", "「" + headingOf(item) + "」及附带文件可以在回收站恢复。", "移入回收站", true)) return;
   await runAction(() => persist([{ ...item, removed: true, updated: Date.now() }]));
 }
@@ -343,6 +349,13 @@ function recycleBin() {
     row.append(el("strong", "", headingOf(item)), el("small", "", new Date(item.updated).toLocaleString()));
     if (!item.kind || item.title || item.name || item.text || item.version) row.append(button("恢复", () => runAction(async () => {
       const restored = { ...item, removed: false, updated: Date.now() };
+      if (item.kind === "life" && item.category === "room" && lifeItems("room").some(r => r.title === item.title)) {
+        throw new Error("已有同名房间，请先更改现有房间的名称。");
+      }
+      if (item.kind === "life" && item.category === "buy" && item.stockId && !item.checked &&
+          lifeItems("buy").some(r => r.stockId === item.stockId && !r.checked)) {
+        throw new Error("这件物资已在待买清单中。");
+      }
       if (item.kind) await persist([restored]);
       else {
         if (!projects.some((p) => p.id === item.parentId)) restored.parentId = "";
@@ -454,7 +467,7 @@ function quickCreate() {
       button("生活待办", () => { drawer.close(); editTodo(null, { plan: today }); }),
       button("写日记", () => { drawer.close(); openEntry("logs"); }),
       button("写笔记", () => { drawer.close(); workEntry("knowledge"); }));
-    for (const category of ["routine", "chore", "buy", "stock", "check", "book", "rule"]) {
+    for (const category of ["room", "routine", "chore", "buy", "stock", "check", "book", "rule"]) {
       grid.append(button(lifeCategories[category], () => { drawer.close(); lifeEdit({ category }); }));
     }
     return showDrawer("快速创建", grid);

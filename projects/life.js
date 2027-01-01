@@ -1,14 +1,15 @@
 "use strict";
 
-const lifePages = ["checkins", "house", "packing", "pantry", "wallet", "looks", "english", "shelf", "principles", "routines", "meals", "cats", "fitness"];
+const lifePages = ["rooms", "cleaning", "checkins", "house", "packing", "pantry", "wallet", "looks", "english", "shelf", "principles", "routines", "meals", "cats", "fitness"];
 const lifeNavigation = [
   ["日常", ["today", "home", "生活手帐"], ["checkins", "chart", "打卡记录"],
     ["todos", "check", "生活待办"], ["calendar", "clock", "生活日历", "", "新建待办"],
     ["inbox", "pencil", "随手记", "", "记一件事"]],
   ["生活", ["meals", "meals", "一周饮食", "", "添加菜谱"], ["cats", "cats", "猫咪档案", "", "添加猫咪"],
     ["looks", "looks", "穿搭·妆发·配饰", "", "常用模板"], ["fitness", "fitness", "健身专区", "", "写健身计划"]],
-  ["居家与出行", ["packing", "bag", "出门与回家", "", "添加物品"], ["pantry", "box", "物品与采购"],
-    ["house", "broom", "家务轮值", "", "添加家务"], ["routines", "activity", "日常作息", "", "添加作息"],
+  ["居家与出行", ["rooms", "grid", "我的家"], ["cleaning", "broom", "全屋大扫除"],
+    ["packing", "bag", "出门与回家", "", "添加物品"], ["pantry", "box", "物品与采购"],
+    ["house", "list", "家务轮值", "", "添加家务"], ["routines", "activity", "日常作息", "", "添加作息"],
     ["sop", "list", "常用流程", "", "新建 SOP"]],
   ["我的空间", ["wallet", "wallet", "卡包", "", "添加卡片"], ["english", "english", "英语学习", "", "记进度"], ["shelf", "book", "书架", "", "添加书籍"], ["logs", "document", "生活日记"],
     ["knowledge", "folder", "笔记库", "", "写笔记"], ["principles", "compass", "生活准则", "", "添加准则"]],
@@ -47,13 +48,14 @@ function resetLifeView() {
   resetEnglish();
   lookWeek = "";
   resetCheckins();
+  roomFocus = cleaningFocus = null;
   lifeDraft = { text: "", kind: "inbox" };
   lifeSaved = null;
   packedDay = "";
   stockView.category = "stock";
   stockView.rooms.clear();
   stockView.showPurchased = false;
-  Object.assign(stockView.stock, { area: "", section: "", query: "", unchecked: false });
+  Object.assign(stockView.stock, { area: "", section: "", query: "", scope: "", unchecked: false });
   Object.assign(stockView.buy, { area: "", section: "", query: "" });
 }
 
@@ -90,6 +92,7 @@ function monthIndex(day) {
 }
 function lifePeriod(item, day) {
   if (Object.hasOwn(longCycles, item.cycle)) {
+    if (rollingChore(item)) return lifeWeek(day).monday;
     return Math.floor(monthIndex(day) / longCycles[item.cycle]);
   }
   if (["每周","周末","单周","双周"].includes(item.cycle)) return lifeWeek(day).monday;
@@ -98,7 +101,7 @@ function lifePeriod(item, day) {
 function lifeMarked(item, day) {
   if (isFitnessRoutine(item) && fitnessLog(day)) return day;
   const period = lifePeriod(item, day);
-  return item.marks?.find(d => lifePeriod(item, d) === period);
+  return item.marks?.find(d => lifePeriod(item, item.earlyMarks?.includes(d) ? choreTargetDay(item, d) : d) === period);
 }
 function standardLifeDay(day) {
   return lifeWeek(day).weekday <= 5 ? "正常上班" : "休息日";
@@ -150,6 +153,10 @@ function baseLifeDue(item, day) {
     return item.weekday || weekday >= 6;
   }
   if (item.cycle === "每月1号") return day.endsWith("-01");
+  if (rollingChore(item)) {
+    const beforeWeek = addDays(lifeWeek(day).monday, -1);
+    return day >= rollingChoreDue(item, beforeWeek);
+  }
   if (Object.hasOwn(longCycles, item.cycle)) {
     const saturday = addDays(day, 6 - weekday);
     return weekday >= 6 && monthStart(saturday) === monthStart(day) && Number(saturday.slice(-2)) <= 7 &&
@@ -169,10 +176,18 @@ function lifeCycleLabel(item) {
 }
 
 function lifeToggle(item, day, done) {
-  const previous = lifeMarked(item, day);
-  const marks = (item.marks || []).filter(d => d !== previous);
-  if (done) marks.push(day);
-  return lifeUpdate(item, { marks });
+  const target = choreTargetDay(item, day);
+  const previous = lifeMarked(item, target);
+  const patch = withoutLifeMark(item, previous);
+  if (done) {
+    if (patch.marks.includes(day)) throw new Error("这天已记录了另一周期的完成情况，请换一天确认。");
+    patch.marks.push(day);
+    if (target !== day) patch.earlyMarks = [...(patch.earlyMarks || item.earlyMarks || []), day];
+  }
+  if (done && choreSkipped(item, day)) {
+    patch.skips = withoutChoreSkip(item, day);
+  }
+  return lifeUpdate(item, patch);
 }
 
 function completeTogether(list, day, backfill = false) {
@@ -210,7 +225,7 @@ function lifeUndoButton(day) {
 function lifeRow(item, day = today, caption = "") {
   const row = el("div", "life-line");
   const purchase = item.category === "buy";
-  const completed = purchase ? item.checked : Boolean(lifeMarked(item,day));
+  const completed = purchase ? item.checked : Boolean(roomChoreMarked(item, day));
   const mark = el("input");
   mark.type = "checkbox";
   mark.checked = completed;
@@ -383,8 +398,13 @@ function renderHouse() {
   const day = pickedDay || today;
   const { monday, number } = lifeWeek(day);
   const main = el("section","life-page");
-  main.append(lifeHeading("第 " + number + " 周 · " + (number % 2 ? "单周" : "双周"),
-    "回到今天", () => goDay(today)));
+  const heading = lifeHeading("第 " + number + " 周 · " + (number % 2 ? "单周" : "双周"));
+  const links = el("div", "chore-links");
+  links.append(button("我的家", () => openRoom(null), "life-link"),
+    button("全屋大扫除", () => { location.hash = "cleaning"; }, "life-link"),
+    button("回到今天", () => goDay(today), "life-link"));
+  heading.append(links);
+  main.append(heading);
   main.append(weekStrip());
   const tabs = el("div","life-tabs");
   for (const name of ["今天","本周","全部周期"]) {
@@ -396,25 +416,22 @@ function renderHouse() {
   const days = houseFilter === "本周" ? Array.from({length:7},(_,i)=>addDays(monday,i)) : [day];
   const groups = new Map();
   for (const item of lifeItems("chore")) {
-    const first = days.find(d=>lifeDue(item,d));
-    if (houseFilter === "本周" && ["每日", "工作日", "指定多天"].includes(item.cycle)) {
-      for (const date of days.filter(d => lifeDue(item, d))) {
+    if (houseFilter === "本周" && dailyChoreCycles.includes(item.cycle)) {
+      for (const date of days.filter(d => choreSlot(item, d))) {
         const key = shortDay(date) + " · 周" + "一二三四五六日"[lifeWeek(date).weekday - 1];
         if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push(lifeRow(item, date, item.section));
+        groups.get(key).push(roomChoreRow(item, date, true));
       }
       continue;
     }
-    if (!first && houseFilter !== "全部周期") continue;
-    const key = houseFilter === "全部周期" ? item.cycle : item.section || "家务";
+    if (houseFilter !== "全部周期" && !days.some(d => choreSlot(item, d))) continue;
+    const key = houseFilter === "全部周期" ? item.cycle : item.section || lifeRoomNames(item)[0] || "家务";
     if (!groups.has(key)) groups.set(key,[]);
-    const date = lifeDue(item,day) ? day : first || day;
-    const label = lifeCycleLabel(item) + (date !== day ? " · " + shortDay(date) : "");
-    groups.get(key).push(lifeRow(item,date,label));
+    groups.get(key).push(roomChoreRow(item, day, true));
   }
   if (!groups.size) main.append(el("p","","这段时间没有轮到的家务。"));
   for (const [key,rows] of groups) main.append(lifeGroup("house-"+key,key,rows,houseFilter !== "全部周期"));
-  main.append(el("p","life-foot","按周一开始的自然周轮换。周末任务两天共用一次勾选，月度及更长周期默认在周期首月的第一个周末出现。"));
+  main.append(el("p","life-foot","每周从周一开始。周末任务可在本周提前完成。长期家务可选择固定周期或从上次完成起算，跳过不计为完成。"));
   results.replaceChildren(main);
 }
 
@@ -612,6 +629,18 @@ function lifeCapture(day) {
       if (kind === "todo") {
         await saveTodo({ ...entry, text: "", state: "未开始", priority: "中", plan: day, links: [], repeat: "不重复" });
       } else if (kind === "buy") {
+        // Never guess between separately configured supplies with the same name.
+        const matches = lifeItems("stock").filter(r => r.title.trim().toLowerCase() === title.toLowerCase());
+        if (matches.length > 1) {
+          lifeEdit({ category: "buy", title });
+          recordDialog.addEventListener("close", () => {
+            if (recordDialog.returnValue === "saved" && lifeDraft.text.trim() === title && group === "personal") {
+              lifeDraft = { text: "", kind };
+              if (section === "today") renderLife();
+            }
+          }, {once:true});
+          return;
+        }
         const existing = lifeItems("buy").find(r => !r.checked && r.title === title);
         if (existing) {
           input.setCustomValidity("已经在待买清单里了");
@@ -619,7 +648,8 @@ function lifeCapture(day) {
           input.reportValidity();
           return;
         }
-        await persist([newLifeRecord({ category: "buy", title }, entry.id)]);
+        if (matches.length) entry.id = (await lifeBuy(matches[0])).id;
+        else await persist([newLifeRecord({ category: "buy", title }, entry.id)]);
       } else await persist([entry]);
       if (group !== "personal") return;
       lifeDraft = { text: "", kind };
@@ -750,9 +780,11 @@ function lifeShortcuts(day, hour) {
   const checklists = [...new Set(lifeItems("check").map(r => r.section).filter(Boolean))];
   const best = checklists.find(name => hour >= 18 ? /明日|睡前|明天/.test(name) : /通勤|出门/.test(name));
   add(best || "随身清单", "bag", () => openPack(best, day));
+  add("我的家", "grid", () => openRoom(null));
+  add("物资补货", "box", quickRestock);
   add("找东西", "search", () => {
     stockView.category = "stock";
-    Object.assign(stockView.stock, { area: "", section: "", query: "", unchecked: false });
+    Object.assign(stockView.stock, { area: "", section: "", query: "", scope: "", unchecked: false });
     location.hash = "pantry";
   });
   add("写日记", "pencil", () => openEntry("logs", null, { day }));

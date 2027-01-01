@@ -60,10 +60,14 @@ function lifeDue(item, day) {
 }
 
 function includedInPlan(item, day, settings) {
+  if (choreSkipped(item, day)) return false;
   return item.category === "check" || item.route === "gym" || allowedToday(item, day, settings);
 }
 
-function planAction(item, day, restore = false) {
+function planAction(item, day, restore = false, current = item) {
+  if (item.category === "chore" && (!restore || choreSkipped(item, day))) {
+    return choreSkipAction(current, day, item);
+  }
   const control = button(restore ? "恢复" : "跳过", () => runAction(async () => {
     const settings = daySettings(day);
     const skip = (settings.skip || []).filter(id => id !== item.id);
@@ -114,7 +118,7 @@ function planBar(day) {
     const fold = lifeGroup("skipped-" + day, "原计划里还有", rows);
     if (replaced.length) fold.append(button("恢复默认日程", () => runAction(() =>
       updateLifeDay(day, { mode: "" })), "life-link"));
-    if (hidden.length) fold.append(button("恢复全部", () => runAction(() =>
+    if (hidden.some(item => !choreSkipped(item, day))) fold.append(button("恢复当天安排", () => runAction(() =>
       updateLifeDay(day, { low: false, skip: [], keep: [] })), "life-link"));
     bar.append(fold);
   }
